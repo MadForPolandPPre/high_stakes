@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>High Stakes: day trips around Rome</title>
+  <meta name="description" content="Day trips around Rome, checked against the weather, the daylight and your experience.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Crect width='30' height='16' fill='%23C8102E'/%3E%3Crect x='10' width='10' height='16' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand">
+      <span class="marker" aria-hidden="true"></span>
+      <h1>High Stakes</h1>
+    </div>
+    <p class="tagline">Day trips around Rome, checked against the weather, the daylight and your experience.</p>
+    <p class="demo-badge" id="demo-badge" hidden>Demo weather</p>
+  </header>
+
+  <main class="layout">
+    <form id="plan-form" class="planner" novalidate>
+      <h2 class="planner-title">Plan your day</h2>
+
+      <fieldset class="segmented">
+        <legend>What do you feel like?</legend>
+        <label><input type="radio" name="activity" value="hiking" checked><span>A hike</span></label>
+        <label><input type="radio" name="activity" value="city"><span>A city trip</span></label>
+      </fieldset>
+
+      <div class="pair">
+        <label class="field">Where?
+          <input name="near" list="places" placeholder="e.g. Tivoli" autocomplete="off">
+          <datalist id="places"></datalist>
+        </label>
+        <label class="field">When?
+          <input type="date" name="date" required>
+        </label>
+      </div>
+
+      <label class="field">Leaving from
+        <input name="start" value="Rome" autocomplete="off" list="places">
+      </label>
+
+      <fieldset class="field">
+        <legend id="distance-legend">Hiking distance, in km</legend>
+        <div class="pair pair-tight">
+          <label class="mini">From <input type="number" name="distance_km_min" value="0" min="0" max="40" step="0.5" inputmode="decimal"></label>
+          <label class="mini">To <input type="number" name="distance_km_max" value="10" min="1" max="40" step="0.5" inputmode="decimal"></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="segmented">
+        <legend>Your fitness</legend>
+        <label><input type="radio" name="fitness" value="low"><span>Low</span></label>
+        <label><input type="radio" name="fitness" value="medium" checked><span>Medium</span></label>
+        <label><input type="radio" name="fitness" value="high"><span>High</span></label>
+      </fieldset>
+
+      <label class="field hike-only">Hiking experience
+        <select name="experience">
+          <option value="beginner">Beginner: easy, marked paths</option>
+          <option value="intermediate">Intermediate: regular hiker</option>
+          <option value="experienced">Experienced: steep and rough trails</option>
+          <option value="expert_alpine">Expert: trained for winter mountains</option>
+        </select>
+      </label>
+
+      <fieldset class="field hike-only">
+        <legend>Gear you own</legend>
+        <div class="chips" id="equipment"></div>
+      </fieldset>
+
+      <fieldset class="segmented">
+        <legend>Getting there</legend>
+        <label><input type="radio" name="transport" value="car" checked><span>Car</span></label>
+        <label><input type="radio" name="transport" value="public_transport"><span>Train or bus</span></label>
+      </fieldset>
+
+      <label class="field">Longest journey there
+        <select name="max_travel_minutes">
+          <option value="">Any</option>
+          <option value="30">30 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="90">1 hour 30</option>
+          <option value="120">2 hours</option>
+        </select>
+      </label>
+
+      <label class="field">Anything else?
+        <textarea name="free_text" rows="2" placeholder="e.g. a lake view, going with my dog"></textarea>
+        <small class="hint" id="free-text-hint">Read by the AI agent. The rule-based planner uses the fields above.</small>
+      </label>
+
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+      <button type="submit" class="go-button" id="submit">Find trips</button>
+    </form>
+
+    <section class="results" id="results" aria-live="polite" aria-busy="false">
+      <div class="empty" id="empty">
+        <p class="empty-lead">Not sure where to start? Try one of these.</p>
+        <div class="post">
+          <button type="button" class="example sign-frame frame-right" data-example="tivoli"><span class="sign sign-right">Easy hike near Tivoli</span></button>
+          <button type="button" class="example sign-frame frame-left" data-example="terminillo"><span class="sign sign-left">Terminillo, first time in snow</span></button>
+          <button type="button" class="example sign-frame frame-right" data-example="city"><span class="sign sign-right">City trip by train</span></button>
+          <span class="pole" aria-hidden="true"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p id="disclaimer">High Stakes gives guidance, not guarantees. Conditions change, so check them on the day.
+      In winter mountains, check the Meteomont avalanche bulletin. Emergency: 112.</p>
+    <p class="credits">Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0).
+      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+  </footer>
+
+  <template id="trip-template">
+    <article class="trip">
+      <header class="sign-frame trip-sign">
+        <div class="sign sign-right">
+          <h3 class="sign-name"></h3>
+          <span class="sign-time"></span>
+        </div>
+      </header>
+      <div class="trip-body">
+        <p class="verdict-line"><span class="verdict"></span><span class="score"></span></p>
+        <ul class="facts"></ul>
+        <p class="weather"></p>
+        <div class="reasons">
+          <div class="why"><h4>Why it fits</h4><ul></ul></div>
+          <div class="watch"><h4>Watch out</h4><ul></ul></div>
+        </div>
+        <p class="missing" hidden></p>
+        <details class="gear">
+          <summary>What to bring</summary>
+          <div class="gear-groups"></div>
+        </details>
+        <div class="trip-actions">
+          <a class="map-link" target="_blank" rel="noopener">Open the map</a>
+          <button type="button" class="print-gear">Print gear list</button>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

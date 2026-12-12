@@ -325,3 +325,15 @@ Include these sections:
   and accepts `start`. `get_gear_list` items carry `owned` when they map to an equipment value.
 - City trips: rain lowers the weather score by up to 25 × outdoor_share (12 × for 30–59%).
 - Tests force `DEMO_MODE=1` (tests/conftest.py); the `live_mode` fixture mocks the network.
+
+**Phase 3: done.** Differences from the plan:
+- The web backend uses **Starlette** instead of FastAPI: it already ships with the MCP SDK, so there's nothing
+  extra to install. `python web/app.py` serves on port 8080 (the MCP server uses 8000).
+- API: `POST /api/plan` (PlanRequest → PlanResponse; the server sets `today`), `GET /api/config`
+  (dates, equipment labels, place names, agent/demo mode). Invalid input → 422 with field-level details.
+- The stub planner orders options safest-first. When an area only has trips above the person's level, it
+  shows them as not_recommended with reasons, next to up to 2 safer alternatives, instead of "nothing found".
+- `GearItem` gained an optional `owned` field (additive, doesn't break the agent).
+- `find_trips` results now include `verdict_reasons`, and the response includes `hidden_above_experience`.
+- Design: results are drawn as CAI trail signposts (white sign, red-white-red tip, walking time "2h 50'");
+  the post colour carries the verdict. Fonts: Barlow Condensed + Barlow (Google Fonts, system fallbacks).

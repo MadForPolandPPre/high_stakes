@@ -36,6 +36,18 @@
         "why": {
           "title": "Why",
           "type": "string"
+        },
+        "owned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owned"
         }
       },
       "required": [

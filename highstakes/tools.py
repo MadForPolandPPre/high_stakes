@@ -124,8 +124,10 @@ def _weather_notes(weathers: list[WeatherDay]) -> list[str]:
 
 def _rank(activity: str, on_date: Date, prof: Profile, near_place: Place | None, start: str,
           start_place: Place | None, lo: float, hi: float, max_travel: int | None,
-          radius_km: float, exclude_id: str | None = None) -> tuple[list[dict], Counter, list[WeatherDay]]:
+          radius_km: float, exclude_id: str | None = None
+          ) -> tuple[list[dict], Counter, list[WeatherDay], list[str]]:
     excluded: Counter[str] = Counter()
+    hidden_above_experience: list[str] = []
     candidates = []
     for trip in load_trips():
         if trip.activity != activity or trip.id == exclude_id:
@@ -138,6 +140,7 @@ def _rank(activity: str, on_date: Date, prof: Profile, near_place: Place | None,
                 continue
         if not scoring.grade_allowed(trip, prof.experience)[0]:
             excluded["above_experience"] += 1
+            hidden_above_experience.append(trip.id)
             continue
         if scoring.distance_outside_fraction(trip.distance_km, lo, hi) > scoring.DISTANCE_TOLERANCE:
             excluded["distance"] += 1
@@ -168,6 +171,7 @@ def _rank(activity: str, on_date: Date, prof: Profile, near_place: Place | None,
             "source": "curated",
             "match_score": a.match_score,
             "verdict": a.verdict,
+            "verdict_reasons": a.verdict_reasons,
             "reasons": a.reasons,
             "warnings": a.warnings,
             "stats": {
@@ -188,7 +192,7 @@ def _rank(activity: str, on_date: Date, prof: Profile, near_place: Place | None,
     results.sort(key=lambda r: r["_sort"])
     for r in results:
         del r["_sort"]
-    return results, excluded, weathers
+    return results, excluded, weathers, hidden_above_experience
 
 
 # ---------- the tools ----------
@@ -239,11 +243,11 @@ def find_trips(
                 f"I don't know where '{near}' is yet, so I can't search around it. "
                 f"Known areas: {', '.join(places.known_place_names())}."
             )
-            return {"query": query, "trips": [], "excluded": {}, "notes": notes}
+            return {"query": query, "trips": [], "excluded": {}, "hidden_above_experience": [], "notes": notes}
         query["near_resolved"] = {"name": near_place.name, "lat": near_place.lat, "lon": near_place.lon}
 
-    results, excluded, weathers = _rank(activity, on_date, prof, near_place, start, start_place,
-                                        distance_km_min, distance_km_max, max_travel_minutes, radius_km)
+    results, excluded, weathers, hidden = _rank(activity, on_date, prof, near_place, start, start_place,
+                                                distance_km_min, distance_km_max, max_travel_minutes, radius_km)
 
     if excluded:
         parts = [f"{n} {EXCLUSION_TEXT[k].format(near=near_place.name if near_place else '')}"
@@ -256,7 +260,8 @@ def find_trips(
         notes.append("Some trip data is still an unverified draft; those trips are marked verified=false.")
     notes += _weather_notes(weathers)
 
-    return {"query": query, "trips": results[:MAX_RESULTS], "excluded": dict(excluded), "notes": notes}
+    return {"query": query, "trips": results[:MAX_RESULTS], "excluded": dict(excluded),
+            "hidden_above_experience": hidden, "notes": notes}
 
 
 def get_trip_details(trip_id: str) -> dict:
@@ -317,7 +322,7 @@ def assess_trip(trip_id: str, date: str, profile: Profile | dict | None = None, 
     alternatives = []
     if a.verdict == "not_recommended":
         near = Place(name=trip.area, lat=trip.lat, lon=trip.lon)
-        alts, _, _ = _rank(trip.activity, ctx["date"], prof, near, ctx["start"], ctx["start_place"],
+        alts, _, _, _ = _rank(trip.activity, ctx["date"], prof, near, ctx["start"], ctx["start_place"],
                            0, max(8.0, trip.distance_km * 1.3), None, 60, exclude_id=trip.id)
         alternatives = [
             {"trip_id": r["trip_id"], "name": r["name"], "verdict": r["verdict"],

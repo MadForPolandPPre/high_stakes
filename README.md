@@ -4,8 +4,8 @@ An MCP server that gives any AI agent reliable tools to plan day trips (hikes an
 around Rome and Lazio: matching trips, weather, an honest verdict and the gear to bring.
 Code produces the facts and the safety rules; the AI only explains them; the person decides.
 
-> Status: **Phase 2 done**: all 5 tools work (search, details, weather, verdicts, gear).
-> The web form comes in phase 3. The full plan is in [BUILD_PROMPT.md](BUILD_PROMPT.md).
+> Status: **Phase 3 done**: 5 MCP tools + a no-login web form. The full plan is in
+> [BUILD_PROMPT.md](BUILD_PROMPT.md).
 
 ## Run it
 
@@ -17,10 +17,22 @@ cd high_stakes
 python -m venv .venv
 # macOS/Linux: source .venv/bin/activate     Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest -q          # should print "53 passed"
+python -m pytest -q          # should print "62 passed"
 ```
 
-Start the MCP server:
+Open the web form:
+
+```bash
+python web/app.py                 # then open http://127.0.0.1:8080
+DEMO_MODE=1 python web/app.py     # demo weather, works offline
+# Windows PowerShell: $env:DEMO_MODE="1"; python web/app.py
+```
+
+Answers come from the rule-based planner (no AI). With `AGENT_MODE=llm` the form asks the AI agent
+(`web/agent_adapter.py`, see [AGENT_SYSTEM_PROMPT.md](AGENT_SYSTEM_PROMPT.md)) and falls back to the
+rule-based planner automatically if the agent fails or takes more than 45 s.
+
+Start the MCP server (for Claude Desktop or the AI agent):
 
 ```bash
 python mcp_server/server.py                       # stdio (Claude Desktop, MCP Inspector)
@@ -92,6 +104,8 @@ Restart Claude Desktop and ask: *"Find me an easy hike near Tivoli for tomorrow,
 highstakes/        core logic (no MCP or web code): models, contract, trips, places, weather, sun,
                    scoring, gear, tools
 mcp_server/        the MCP server: thin wrappers over highstakes/tools.py
+web/               the web form (Starlette): app.py, stub_planner.py (rules, no AI),
+                   agent_adapter.py (AI agent placeholder), static/ (HTML, CSS, JS)
 data/              trips.json (curated trips), places.json, gear_rules.json, VERIFY.md (data checklist)
 fixtures/weather/  recorded or synthetic Open-Meteo responses for DEMO_MODE and tests
 scripts/           record_fixtures.py (real forecasts), make_synthetic_fixtures.py

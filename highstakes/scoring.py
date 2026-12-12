@@ -392,7 +392,7 @@ def assess(
         flag("caution", f"{MONTHS[on_date.month - 1]} is outside the usual season for this trip")
 
     if not trip.verified:
-        flag("caution", "Route data not yet verified, so double-check distance and difficulty before you go")
+        flag("caution", "Trip data not yet verified, so double-check distance and difficulty before you go")
 
     return Assessment(
         match_score=max(0, min(100, match_score)),

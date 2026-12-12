@@ -35,6 +35,7 @@ class PlanRequest(BaseModel):
 class GearItem(BaseModel):
     item: str
     why: str
+    owned: bool | None = None  # optional: True/False when it maps to the person's equipment
 
 
 class Gear(BaseModel):
