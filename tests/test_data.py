@@ -1,8 +1,9 @@
 from highstakes.places import load_places, resolve_place
 from highstakes.trips import load_trips
+from highstakes.weather import FIXTURE_DIR, location_key
 
 DEMO_TRIPS = {"tivoli-monte-catillo", "lucretili-monte-gennaro", "terminillo-summit",
-              "rieti-monte-naviglia", "soratte-sant-oreste", "tivoli-villas", "orvieto",
+              "rieti-monte-navegna", "soratte-sant-oreste", "tivoli-villas", "orvieto",
               "civita-di-bagnoregio", "ostia-antica", "castelli-romani-towns"}
 
 
@@ -43,3 +44,10 @@ def test_places_resolve_with_aliases_and_accents():
     assert resolve_place("Pian de' Valli").name == "Terminillo"
     assert resolve_place("Atlantis") is None
     assert len(load_places()) >= 20
+
+
+def test_every_trip_has_a_weather_fixture():
+    missing = [t.id for t in load_trips()
+               if not (FIXTURE_DIR / f"{location_key(t.lat, t.lon, t.max_elevation_m)}.json").exists()]
+    assert not missing, (f"No weather fixture for {missing}. After editing coordinates or elevation in "
+                         "trips.json, run: python scripts/make_synthetic_fixtures.py")

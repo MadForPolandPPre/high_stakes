@@ -18,12 +18,14 @@ an "unverified" warning and never gives it more than a **caution** verdict.
    - city trips: `outdoor_share`, `visit_hours`, opening days
 3. Optionally add official pages to `links` (park, CAI section, museum).
 4. Set `"verified": true` and write what you checked in `verify_notes`, e.g. "Checked on Waymarked Trails + CAI Tivoli, 13/12".
-5. Run `python -m pytest -q` to be sure the file still loads.
+5. If you changed `lat`, `lon` or `max_elevation_m`, run `python scripts/make_synthetic_fixtures.py`
+   (the demo weather files are named after those values).
+6. Run `python -m pytest -q` to be sure everything still works.
 
 ## Do these first (they're in the demo)
 - [ ] `tivoli-monte-catillo`: Monte Catillo loop from Tivoli
 - [ ] `terminillo-summit`: Monte Terminillo summit (check the winter vs summer grade)
-- [ ] `rieti-monte-naviglia`: **placeholder data**, replace everything with the real route
+- [ ] `rieti-monte-navegna`: **placeholder data**, replace everything with the real route (Riccardo knows it)
 - [ ] `lucretili-monte-gennaro`: Monte Gennaro
 - [ ] `tivoli-villas`: Villa d'Este and Villa Adriana
 - [ ] `anagni`: rainy-day city option (mostly indoors)

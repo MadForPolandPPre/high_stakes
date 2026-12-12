@@ -105,7 +105,7 @@ Equipment values: `hiking_boots, trekking_poles, rain_jacket, warm_layers, headl
 About 25 trips around Rome and Lazio: about 15 hikes and about 10 city trips.
 
 These must be included because the demo uses them:
-- Hikes: a short hike near Tivoli (e.g. Monte Catillo), Monte Gennaro, the Monte Terminillo summit, Monte Naviglia (Rieti), a lakes walk in the Castelli Romani, Monte Soratte.
+- Hikes: a short hike near Tivoli (e.g. Monte Catillo), Monte Gennaro, the Monte Terminillo summit, Monte Navegna (Rieti), a lakes walk in the Castelli Romani, Monte Soratte.
 - City trips: Tivoli (Villa d'Este / Villa Adriana), Orvieto, Civita di Bagnoregio, Ostia Antica, the Castelli Romani towns.
 
 Fields:
@@ -312,3 +312,16 @@ Include these sections:
 - `Profile.equipment` is lenient: unknown items are kept and reported in `notes` instead of raising.
 - Phase-1 scoring uses distance (25), effort (25) and travel (10), rescaled to 100. Effort = km + ascent/100 ("flat-km"). A season check (`best_months`) and unverified data both give at least **caution**. Phase 2 adds weather (30) and daylight (10).
 - `find_trips` default `radius_km` is 20.
+
+**Phase 2: done.** Differences from the plan:
+- Weather uses the standard library (`urllib`), not httpx: one less dependency. Requests ask for the trip's
+  `max_elevation_m`, `past_days=3`, 16 forecast days. After a failure the client skips the network for 60 s and
+  falls back to a stale cache if there is one.
+- `highstakes/sun.py` computes sunrise/sunset offline, so the daylight check works with no forecast.
+- `fixtures/weather/` holds SYNTHETIC weather for 9–28 Dec 2026 (made by `scripts/make_synthetic_fixtures.py`),
+  labelled "synthetic" in every output. `scripts/record_fixtures.py` replaces them with real recordings.
+  Synthetic calendar: 10 Dec snow above 1200 m, 13 Dec mainly clear, 15 Dec rain, 18 Dec thunderstorms.
+- `assess_trip` also returns `safer_alternatives` (up to 2, within 60 km) when the verdict is not_recommended,
+  and accepts `start`. `get_gear_list` items carry `owned` when they map to an equipment value.
+- City trips: rain lowers the weather score by up to 25 × outdoor_share (12 × for 30–59%).
+- Tests force `DEMO_MODE=1` (tests/conftest.py); the `live_mode` fixture mocks the network.

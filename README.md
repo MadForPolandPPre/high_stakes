@@ -4,8 +4,8 @@ An MCP server that gives any AI agent reliable tools to plan day trips (hikes an
 around Rome and Lazio: matching trips, weather, an honest verdict and the gear to bring.
 Code produces the facts and the safety rules; the AI only explains them; the person decides.
 
-> Status: **Phase 1 done** (trip search + MCP server). Weather, verdict rules, gear lists and the
-> web form come in phases 2–3. The full plan is in [BUILD_PROMPT.md](BUILD_PROMPT.md).
+> Status: **Phase 2 done**: all 5 tools work (search, details, weather, verdicts, gear).
+> The web form comes in phase 3. The full plan is in [BUILD_PROMPT.md](BUILD_PROMPT.md).
 
 ## Run it
 
@@ -17,7 +17,7 @@ cd high_stakes
 python -m venv .venv
 # macOS/Linux: source .venv/bin/activate     Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest -q          # should print "28 passed"
+python -m pytest -q          # should print "53 passed"
 ```
 
 Start the MCP server:
@@ -26,6 +26,17 @@ Start the MCP server:
 python mcp_server/server.py                       # stdio (Claude Desktop, MCP Inspector)
 python mcp_server/server.py --http --port 8000    # HTTP at http://127.0.0.1:8000/mcp (web backend, Gemini agent)
 ```
+
+### Demo mode (no internet needed)
+
+```bash
+python scripts/record_fixtures.py     # on demo morning, with internet: saves real forecasts
+DEMO_MODE=1 python mcp_server/server.py
+# Windows PowerShell: $env:DEMO_MODE="1"; python mcp_server/server.py
+```
+
+Without recordings, `fixtures/weather/` holds **synthetic** weather (9–28 Dec 2026) used by the tests;
+the tools label it "synthetic" so it can't be mistaken for a forecast.
 
 ### Try the tools in a browser (MCP Inspector, needs Node.js)
 
@@ -60,20 +71,30 @@ Restart Claude Desktop and ask: *"Find me an easy hike near Tivoli for tomorrow,
 
 ## Tools
 
-| Tool | What it does | Status |
-|---|---|---|
-| `find_trips` | Filters curated trips by area, distance, experience and transport, then ranks them with reasons | ✅ phase 1 (weather in phase 2) |
-| `get_trip_details` | Full trip record, difficulty explained, time per fitness level, map link | ✅ phase 1 |
-| `get_weather` | Open-Meteo forecast at the trip's elevation | phase 2 |
-| `assess_trip` | Verdict (go / caution / not recommended) with reasons, daylight margin | phase 2 |
-| `get_gear_list` | Gear by season, weather, elevation and experience | phase 2 |
+| Tool | What it does |
+|---|---|
+| `find_trips` | Filters curated trips by area, distance, experience and transport; ranks them with weather, daylight and reasons |
+| `get_trip_details` | Full trip record, difficulty explained, time per fitness level, map link |
+| `get_weather` | Open-Meteo forecast at any place and elevation (snow depth, freezing level, gusts, sunset) |
+| `assess_trip` | Verdict (go / caution / not recommended) with reasons, score breakdown, daylight plan, safer alternatives |
+| `get_gear_list` | Essential / recommended / technical gear from season, weather, elevation, duration and owned equipment |
+
+### How verdicts work (deterministic, in `highstakes/scoring.py`)
+- **not recommended**: grade above your experience; thunderstorms on an exposed route; gusts ≥ 80 km/h above 1000 m;
+  snow or ice on steep terrain without crampons, ice axe and helmet or without expert experience; finishing after sunset.
+- **caution**: rain ≥ 60%; gusts ≥ 50 km/h above 1000 m; ≥ 32 °C; any snow on the route; < 1 h of daylight to spare;
+  outside the usual season; no forecast; unverified trip data.
+- **go**: everything else. The AI may explain a verdict but never upgrade it.
 
 ## Project layout
 
 ```
-highstakes/        core logic (no MCP or web code): models, contract, trips, places, scoring, tools
+highstakes/        core logic (no MCP or web code): models, contract, trips, places, weather, sun,
+                   scoring, gear, tools
 mcp_server/        the MCP server: thin wrappers over highstakes/tools.py
-data/              trips.json (curated trips), places.json, VERIFY.md (data checklist)
+data/              trips.json (curated trips), places.json, gear_rules.json, VERIFY.md (data checklist)
+fixtures/weather/  recorded or synthetic Open-Meteo responses for DEMO_MODE and tests
+scripts/           record_fixtures.py (real forecasts), make_synthetic_fixtures.py
 tests/             unit tests + an end-to-end test over stdio
 plan_response.schema.json   response format shared with the Gemini agent (python -m highstakes.contract)
 ```
@@ -84,4 +105,4 @@ All 25 trips in `data/trips.json` are AI-drafted and marked `"verified": false`:
 checked by a person before the demo. See [data/VERIFY.md](data/VERIFY.md). Unverified trips are shown
 with a warning and can never get better than a **caution** verdict.
 
-Map data © OpenStreetMap contributors (ODbL).
+Map data © OpenStreetMap contributors (ODbL). Weather data by Open-Meteo.com (CC BY 4.0).

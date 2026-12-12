@@ -1,8 +1,9 @@
-# Phase 1 needs mcp, pydantic, anyio and pytest. The rest is for phases 2-3.
+# Core (phases 1-2)
 mcp>=2,<3
 pydantic>=2
 anyio>=4
+tzdata; sys_platform == "win32"   # time zones for Windows (Europe/Rome)
 pytest>=8
-httpx>=0.27
+# Web form (phase 3)
 fastapi>=0.110
 uvicorn>=0.29

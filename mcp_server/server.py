@@ -26,8 +26,11 @@ mcp = MCPServer(
     name="High Stakes",
     instructions=(
         "Tools for planning day trips (hikes and city trips) around Rome and Lazio. "
-        "Start with find_trips. Facts, scores and verdicts come from these tools: never invent "
-        "trails, distances or weather, and never upgrade a verdict. The person makes the final call."
+        "Workflow: find_trips once, then assess_trip and get_gear_list for each option you present "
+        "(max 3). Facts, scores and verdicts come from these tools: never invent trails, distances "
+        "or weather, and never upgrade a verdict. In winter mountains, mention missing technical "
+        "gear, a lower route or a certified guide, and the Meteomont avalanche bulletin. "
+        "The person makes the final call. Emergency number in Italy: 112."
     ),
 )
 
@@ -81,6 +84,69 @@ def get_trip_details(trip_id: str) -> dict[str, Any]:
     Trips with verified=false contain draft data: tell the person to double-check it.
     """
     return tools.get_trip_details(trip_id)
+
+
+@mcp.tool(structured_output=True)
+def get_weather(lat: float, lon: float, date: str, elevation_m: float | None = None) -> dict[str, Any]:
+    """Daily weather for any place (Open-Meteo): label, min/max temperature, chance of
+    precipitation, max wind gusts, snowfall, snow depth, freezing level, sunrise, sunset.
+    Only needed for places that are not in find_trips results.
+
+    Args:
+        lat, lon: Coordinates.
+        date: YYYY-MM-DD (Europe/Rome). The forecast covers about 16 days.
+        elevation_m: Height to compute the weather for (e.g. a summit). Optional.
+
+    If `available` is false, there is no forecast (see `reason`): say so, don't guess.
+    """
+    return tools.get_weather(lat, lon, date, elevation_m)
+
+
+@mcp.tool(structured_output=True)
+def assess_trip(
+    trip_id: str,
+    date: str,
+    profile: Profile | None = None,
+    start: str = "Rome",
+) -> dict[str, Any]:
+    """Judge one trip for one person on one day. Use it for each option you present,
+    and when the person asks about a specific trip by name.
+
+    Args:
+        trip_id: An id from find_trips, e.g. "terminillo-summit".
+        date: YYYY-MM-DD (Europe/Rome).
+        profile: fitness, experience, equipment owned, transport (same as find_trips).
+        start: Where the person leaves from (default Rome).
+
+    Returns the verdict (go | caution | not_recommended) with verdict_reasons, a score
+    breakdown where every number has a reason, estimated hours, a daylight plan
+    (finish time vs sunset), snow on route, weather, and safer_alternatives when the
+    verdict is not_recommended. Copy the verdict exactly: never upgrade it.
+    """
+    return tools.assess_trip(trip_id, date, profile, start)
+
+
+@mcp.tool(structured_output=True)
+def get_gear_list(
+    trip_id: str,
+    date: str,
+    profile: Profile | None = None,
+    start: str = "Rome",
+) -> dict[str, Any]:
+    """What to bring for one trip on one day, based on season, weather at the highest
+    point, duration, daylight and the person's equipment.
+
+    Args:
+        trip_id: An id from find_trips.
+        date: YYYY-MM-DD (Europe/Rome).
+        profile: Same as find_trips; `equipment` is used to mark items as owned.
+        start: Where the person leaves from (default Rome).
+
+    Returns essential / recommended / technical lists of {item, why, owned?}.
+    Technical items need training. `missing_required` lists technical items the
+    person doesn't own: name them and suggest a lower route or a certified guide.
+    """
+    return tools.get_gear_list(trip_id, date, profile, start)
 
 
 def main() -> None:
