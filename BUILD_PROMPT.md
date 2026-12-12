@@ -337,3 +337,12 @@ Include these sections:
 - `find_trips` results now include `verdict_reasons`, and the response includes `hidden_above_experience`.
 - Design: results are drawn as CAI trail signposts (white sign, red-white-red tip, walking time "2h 50'");
   the post colour carries the verdict. Fonts: Barlow Condensed + Barlow (Google Fonts, system fallbacks).
+
+**Phase 4: done.**
+- README rewritten for the judges (problem, design rule, verdict rules, try-it, adoption, limitations).
+- `highstakes/osm.py`: Nominatim geocoding for places not in `places.json` (also used for `start`), and
+  Overpass `route=hiking` relations as **leads only** when an area has fewer than 2 curated hikes.
+  Deliberate choice: OSM routes get no verdict or gear list (their distance, climb and elevation are often
+  missing, and the snow and daylight rules need them). They appear in `find_trips.osm_routes` and in notes.
+  Everything fails safe; demo mode never calls the network.
+- 75 tests (OpenStreetMap ones mock the network).

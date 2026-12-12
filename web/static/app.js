@@ -36,6 +36,19 @@ function caiTime(hours) {
   return m ? `${h}h ${String(m).padStart(2, "0")}'` : `${h}h`;
 }
 
+// Turn URLs in a note into links (text nodes only, so nothing is injected as HTML).
+function linkify(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(/https:\/\/[^\s|]+/g)) {
+    parts.push(text.slice(last, m.index));
+    parts.push(el("a", { href: m[0], target: "_blank", rel: "noopener" }, "map"));
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return parts;
+}
+
 function fmtTemp(v) { return `${Math.round(v)}`.replace("-", "−"); }
 
 async function loadConfig() {
@@ -201,12 +214,13 @@ function renderPlan(plan) {
   if (plan.questions_for_user.length) {
     blocks.push(el("ul", { className: "questions" }, ...plan.questions_for_user.map(q => el("li", {}, q))));
   }
-  const meta = el("details", { className: "meta" }, el("summary", {}, "How this was worked out"));
+  const meta = el("details", { className: "meta", open: plan.options.length === 0 },
+    el("summary", {}, "How this was worked out"));
   if (plan.assumptions.length) {
     meta.append(el("p", {}, "Assumptions:"), el("ul", {}, ...plan.assumptions.map(a => el("li", {}, a))));
   }
   if (plan.notes.length) {
-    meta.append(el("p", {}, "Notes:"), el("ul", {}, ...plan.notes.map(n => el("li", {}, n))));
+    meta.append(el("p", {}, "Notes:"), el("ul", {}, ...plan.notes.map(n => el("li", {}, ...linkify(n)))));
   }
   blocks.push(meta);
   results.replaceChildren(...blocks.filter(Boolean));

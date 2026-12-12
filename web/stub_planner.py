@@ -75,7 +75,10 @@ def _option_from_assessment(trip_id: str, req: PlanRequest, profile: dict) -> Op
     return trip
 
 
-def _summary(options: list[Option], hidden: list[Option]) -> str:
+def _summary(options: list[Option], hidden: list[Option], osm_routes: list[dict], area: str | None) -> str:
+    if not options and osm_routes:
+        return (f"No checked trips near {area}. OpenStreetMap lists {len(osm_routes)} hiking routes there, "
+                "unverified: see the notes for map links.")
     if hidden:
         h = hidden[0]
         reason = h.watch_out[0] if h.watch_out else ""
@@ -151,7 +154,7 @@ def plan(req: PlanRequest) -> PlanResponse:
         questions.append("Would a bigger area, a longer distance or a different day work for you?")
 
     return PlanResponse(
-        summary=_summary(options, hidden_options),
+        summary=_summary(options, hidden_options, found.get("osm_routes", []), understood.area),
         request_understood=understood,
         assumptions=assumptions,
         options=options,

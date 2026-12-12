@@ -13,11 +13,11 @@ from datetime import date as Date
 
 from pydantic import ValidationError
 
-from highstakes import places, scoring
+from highstakes import osm, places, scoring
 from highstakes.gear import gear_list
 from highstakes.models import EQUIPMENT, Place, Profile, Trip
 from highstakes.trips import get_trip, load_trips
-from highstakes.weather import ATTRIBUTION, WeatherDay, get_weather_day
+from highstakes.weather import ATTRIBUTION, WeatherDay, demo_mode, get_weather_day
 
 MAX_RESULTS = 5
 WEATHER_CANDIDATES = 8  # fetch weather only for the best few, to keep it fast
@@ -65,11 +65,20 @@ def osm_link(lat: float, lon: float) -> str:
     return f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=14/{lat}/{lon}"
 
 
+def resolve_place_any(name: str) -> tuple[Place | None, str]:
+    """Local place index first, then OpenStreetMap. Returns (place, source)."""
+    place = places.resolve_place(name)
+    if place is not None:
+        return place, "local"
+    place = osm.geocode(name)
+    return (place, "openstreetmap") if place else (None, "")
+
+
 def _resolve_start(start: str) -> tuple[str, Place | None, list[str]]:
     start = (start or "Rome").strip()
     if places.is_rome(start):
         return start, None, []
-    place = places.resolve_place(start)
+    place, _ = resolve_place_any(start)
     if place is None:
         return start, None, [f"I don't know where '{start}' is, so travel times are unknown."]
     return start, place, [f"Travel times from {place.name} are rough car estimates "
@@ -237,17 +246,32 @@ def find_trips(
 
     near_place = None
     if near and near.strip():
-        near_place = places.resolve_place(near)
+        near_place, source = resolve_place_any(near)
         if near_place is None:
+            offline = " (place search needs internet, and demo mode is on)" if demo_mode() else ""
             notes.append(
-                f"I don't know where '{near}' is yet, so I can't search around it. "
+                f"I couldn't find where '{near}' is{offline}, so I can't search around it. "
                 f"Known areas: {', '.join(places.known_place_names())}."
             )
-            return {"query": query, "trips": [], "excluded": {}, "hidden_above_experience": [], "notes": notes}
-        query["near_resolved"] = {"name": near_place.name, "lat": near_place.lat, "lon": near_place.lon}
+            return {"query": query, "trips": [], "excluded": {}, "hidden_above_experience": [],
+                    "osm_routes": [], "notes": notes}
+        query["near_resolved"] = {"name": near_place.name, "lat": near_place.lat, "lon": near_place.lon,
+                                  "source": source}
+        if source == "openstreetmap":
+            notes.append(f"Located '{near}' with OpenStreetMap ({near_place.lat:.3f}, {near_place.lon:.3f}).")
 
     results, excluded, weathers, hidden = _rank(activity, on_date, prof, near_place, start, start_place,
                                                 distance_km_min, distance_km_max, max_travel_minutes, radius_km)
+
+    # Few checked trips here: list OpenStreetMap routes as unverified leads (no verdicts on unchecked data).
+    osm_routes: list[dict] = []
+    if activity == "hiking" and near_place is not None and len(results) < 2:
+        osm_routes = osm.find_hiking_routes(near_place.lat, near_place.lon, radius_km)
+        if osm_routes:
+            notes.append(
+                f"OpenStreetMap lists {len(osm_routes)} hiking routes near {near_place.name}. They aren't "
+                "checked, so they get no verdict or gear list: treat them as leads. "
+                + " | ".join(osm.describe_route(r) for r in osm_routes))
 
     if excluded:
         parts = [f"{n} {EXCLUSION_TEXT[k].format(near=near_place.name if near_place else '')}"
@@ -261,7 +285,7 @@ def find_trips(
     notes += _weather_notes(weathers)
 
     return {"query": query, "trips": results[:MAX_RESULTS], "excluded": dict(excluded),
-            "hidden_above_experience": hidden, "notes": notes}
+            "hidden_above_experience": hidden, "osm_routes": osm_routes, "notes": notes}
 
 
 def get_trip_details(trip_id: str) -> dict:
