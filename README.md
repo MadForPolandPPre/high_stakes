@@ -110,6 +110,14 @@ On Windows you can simply double-click **`start_demo.bat`**: it installs everyth
 3. *City trip by train*: then switch the date to 15 December (a rainy day in the demo data) and watch
    the indoor sights move up.
 
+### Put it online (Render, free)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/MadForPolandPPre/high_stakes)
+
+The repo has a `render.yaml` Blueprint: one free web service with live weather. Render asks for
+`GEMINI_API_KEY` when you create it; leave it empty to run the rule-based planner only. Free services
+sleep when idle, so the first visit after a while takes about a minute.
+
 ### Use it from any AI agent (MCP)
 
 ```bash
