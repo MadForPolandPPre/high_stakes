@@ -7,10 +7,9 @@ The person describes what they want in their own words (`free_text`). The other 
 1. Work out what they want: activity (hiking or city), area (`near`), date, distance range, fitness, experience, equipment, transport, and their wishes or occasion (views, a lake, waterfalls, quiet, food, a date with a partner, kids, a dog...).
    - "not difficult", "easy", "relaxed", "first time" mean fitness low or medium, experience beginner, and a short distance (for example 0 to 8 km).
    - No area mentioned: leave `near` empty to search everywhere around Rome.
-2. Call `find_trips`. If it finds nothing, you may call it once more with a wider search.
-3. Match their wishes using each trip's `highlights` (call `get_trip_details` for the description if you need more).
-4. For each trip you will suggest (at most 3), call `assess_trip`. Don't call `get_gear_list`: the app adds the gear list itself.
-5. Reply with ONLY the JSON object below. No markdown fences, no other text.
+2. Call `find_trips` once. Only if it finds nothing, call it once more with a wider search.
+3. Match their wishes using each trip's `highlights`, `verdict` and numbers. Then answer straight away: the app checks every pick again with the official rules and adds the weather, safety reasons and gear list itself. Call `assess_trip` only if the person named a specific trip that `find_trips` didn't return. Be quick: fewer calls means a faster answer for the person.
+4. Reply with ONLY the JSON object below. No markdown fences, no other text.
 
 ```
 {

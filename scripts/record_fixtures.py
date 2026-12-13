@@ -1,11 +1,12 @@
-"""Record REAL Open-Meteo forecasts for every trip into fixtures/weather/.
+"""Record REAL Open-Meteo forecasts for every trip into fixtures/recorded/.
 
-Run this on the morning of the demo (needs internet):
-    python scripts/record_fixtures.py
+Run it on the morning of the demo (needs internet):
+    python scripts/record_fixtures.py        (on Windows: double-click record_forecast.bat)
 
-Then start the server/web app with DEMO_MODE=1: it will replay these
-recordings, so the demo works even if the venue Wi-Fi dies. Recorded files
-replace the synthetic ones made by make_synthetic_fixtures.py.
+These recordings are used:
+- in DEMO_MODE, instead of the synthetic weather in fixtures/weather/;
+- on the hosted site, when the live weather service refuses or fails (e.g. HTTP 429),
+  clearly labelled "recorded forecast (date)".
 """
 
 from __future__ import annotations
@@ -18,11 +19,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from highstakes.trips import load_trips  # noqa: E402
-from highstakes.weather import FIXTURE_DIR, _http_get_json, build_url, location_key  # noqa: E402
+from highstakes.weather import RECORDED_DIR, _http_get_json, build_url, location_key  # noqa: E402
 
 
 def main() -> None:
-    FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
+    RECORDED_DIR.mkdir(parents=True, exist_ok=True)
     ok = failed = 0
     for trip in load_trips():
         key = location_key(trip.lat, trip.lon, trip.max_elevation_m)
@@ -34,11 +35,11 @@ def main() -> None:
             continue
         data["_recorded_at"] = time.strftime("%Y-%m-%d %H:%M")
         data["_trip_id"] = trip.id
-        (FIXTURE_DIR / f"{key}.json").write_text(json.dumps(data), encoding="utf-8")
+        (RECORDED_DIR / f"{key}.json").write_text(json.dumps(data), encoding="utf-8")
         print(f"ok     {trip.id}")
         ok += 1
         time.sleep(0.2)  # be polite to the free API
-    print(f"\nRecorded {ok} trips, {failed} failed. Files in {FIXTURE_DIR}")
+    print(f"\nRecorded {ok} trips, {failed} failed. Files in {RECORDED_DIR}")
 
 
 if __name__ == "__main__":

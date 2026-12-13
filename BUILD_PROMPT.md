@@ -357,3 +357,11 @@ Include these sections:
   Model: `GEMINI_MODEL`, default `gemini-3.5-flash`. Backend timeout raised to 60 s.
 - Prompt in `web/agent_prompt.md`. `find_trips` results now carry `highlights` so the model can match wishes.
 - Tests simulate Gemini and ignore any real key on the machine.
+
+**Hosting fixes (13 Dec, Render).**
+- Open-Meteo answers Render's shared IP with HTTP 429. Real forecasts recorded from a normal connection
+  (`scripts/record_fixtures.py`, `record_forecast.bat`) go to `fixtures/recorded/` and are the fallback
+  after the stale cache; demo mode prefers them over the synthetic `fixtures/weather/`. Tests ignore them.
+- Gemini was slow (38 s for one step): thinkingLevel minimal, compact `find_trips` output for the model,
+  and the prompt no longer asks for `assess_trip` per pick (the app re-checks picks itself). 50 s per call,
+  100 s overall.

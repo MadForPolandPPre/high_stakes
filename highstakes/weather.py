@@ -37,7 +37,8 @@ CACHE_TTL_S = 3600
 ATTRIBUTION = "Weather data by Open-Meteo.com (CC BY 4.0)"
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_DIR = ROOT / "fixtures" / "weather"
+FIXTURE_DIR = ROOT / "fixtures" / "weather"     # synthetic, for tests and offline demos
+RECORDED_DIR = ROOT / "fixtures" / "recorded"   # real forecasts saved by scripts/record_fixtures.py
 CACHE_DIR = ROOT / "cache" / "weather"
 
 WMO_LABELS = {
@@ -134,6 +135,9 @@ def fetch_raw(lat: float, lon: float, elevation_m: float | None) -> tuple[dict |
     key = location_key(lat, lon, elevation_m)
 
     if demo_mode():
+        recorded = _recorded(key)
+        if recorded:
+            return recorded, f"recorded forecast ({recorded.get('_recorded_at', 'earlier')})", None
         path = FIXTURE_DIR / f"{key}.json"
         if not path.exists():
             return None, "demo-fixture", "no recorded weather for this place (demo mode)"
@@ -158,9 +162,7 @@ def fetch_raw(lat: float, lon: float, elevation_m: float | None) -> tuple[dict |
 
     global _last_failure
     if now - _last_failure < RETRY_AFTER_S:
-        if cached:
-            return cached["data"], "open-meteo (stale cache)", None
-        return None, "open-meteo", "weather service unreachable (retrying in a minute)"
+        return _fallback(key, cached, "weather service unreachable (retrying in a minute)")
     try:
         data = _http_get_json(build_url(lat, lon, elevation_m))
         if "daily" not in data:
@@ -170,9 +172,7 @@ def fetch_raw(lat: float, lon: float, elevation_m: float | None) -> tuple[dict |
         code = getattr(exc, "code", None)
         detail = f"HTTP {code}" if code else type(exc).__name__
         print(f"[weather] Open-Meteo request failed: {detail} {exc}", file=sys.stderr, flush=True)
-        if cached:
-            return cached["data"], "open-meteo (stale cache)", None
-        return None, "open-meteo", f"weather service unreachable ({detail})"
+        return _fallback(key, cached, f"weather service unreachable ({detail})")
 
     _memory_cache[key] = (now, data)
     try:
@@ -181,6 +181,28 @@ def fetch_raw(lat: float, lon: float, elevation_m: float | None) -> tuple[dict |
     except OSError:
         pass  # caching is best-effort
     return data, "open-meteo", None
+
+
+def _recorded(key: str) -> dict | None:
+    """A real forecast saved earlier for this place, if there is one."""
+    path = RECORDED_DIR / f"{key}.json"
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return None if data.get("_synthetic") else data
+
+
+def _fallback(key: str, cached: dict | None, error: str) -> tuple[dict | None, str, str | None]:
+    """When the live service fails: last cached forecast, else a recorded real one, else nothing."""
+    if cached:
+        return cached["data"], "open-meteo (stale cache)", None
+    recorded = _recorded(key)
+    if recorded:
+        return recorded, f"recorded forecast ({recorded.get('_recorded_at', 'earlier')})", None
+    return None, "open-meteo", error
 
 
 def _hhmm(iso: str | None) -> str | None:
