@@ -35,7 +35,7 @@ from highstakes.weather import demo_mode, rome_today  # noqa: E402
 from web import agent_adapter, stub_planner  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
-AGENT_TIMEOUT_S = 90
+AGENT_TIMEOUT_S = 100
 
 EQUIPMENT_LABELS = {
     "hiking_boots": "Hiking boots", "trekking_poles": "Trekking poles", "rain_jacket": "Rain jacket",

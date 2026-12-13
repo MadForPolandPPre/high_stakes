@@ -37,8 +37,8 @@ from web import stub_planner
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-3.5-flash"
-MAX_STEPS = 8
-HTTP_TIMEOUT_S = 45
+MAX_STEPS = 6
+HTTP_TIMEOUT_S = 50
 PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt.md"
 ROOT = Path(__file__).resolve().parents[1]
 # Notepad on Windows often saves "gemini_key.txt" as "gemini_key.txt.txt": accept both.
@@ -131,12 +131,34 @@ TOOL_FUNCTIONS = {
 }
 
 
+def compact_find(result: dict) -> dict:
+    """find_trips without the long explanations: fewer tokens, faster answers.
+    The full reasons still reach the person, because the app rebuilds each pick from the tools."""
+    if "error" in result:
+        return result
+    trips = []
+    for t in result.get("trips", []):
+        s, w, d = t.get("stats", {}), t.get("weather_summary") or {}, t.get("daylight") or {}
+        trips.append({
+            "trip_id": t["trip_id"], "name": t["name"], "area": t.get("area"),
+            "highlights": t.get("highlights", []), "verdict": t["verdict"],
+            "verdict_reasons": t.get("verdict_reasons", []), "match_score": t["match_score"],
+            "distance_km": s.get("distance_km"), "ascent_m": s.get("ascent_m"), "est_hours": s.get("est_hours"),
+            "difficulty": s.get("difficulty"), "travel_minutes": s.get("travel_minutes"),
+            "weather": w.get("summary"), "sunset": d.get("sunset"), "back_by": d.get("finish_at"),
+        })
+    return {"trips": trips, "excluded": result.get("excluded", {}),
+            "hidden_above_experience": result.get("hidden_above_experience", []),
+            "notes": result.get("notes", [])[:4]}
+
+
 def run_tool(name: str, args: dict) -> dict:
     func = TOOL_FUNCTIONS.get(name)
     if func is None:
         return {"error": f"Unknown tool {name!r}", "hint": f"Use one of {sorted(TOOL_FUNCTIONS)}"}
     try:
-        return func(**(args or {}))
+        result = func(**(args or {}))
+        return compact_find(result) if name == "find_trips" else result
     except TypeError as exc:
         return {"error": f"Bad arguments for {name}: {exc}"}
     except Exception as exc:  # a tool bug must not crash the conversation
@@ -191,8 +213,8 @@ def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
     base = {
         "systemInstruction": {"parts": [{"text": PROMPT_PATH.read_text(encoding="utf-8")}]},
         "tools": [{"functionDeclarations": FUNCTION_DECLARATIONS}],
-        # Picking trips doesn't need deep reasoning: low thinking keeps answers fast.
-        "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
+        # Picking trips doesn't need deep reasoning: minimal thinking keeps answers fast.
+        "generationConfig": {"thinkingConfig": {"thinkingLevel": "minimal"}},
     }
     retried = False
     for step in range(MAX_STEPS):

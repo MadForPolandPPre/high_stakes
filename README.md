@@ -166,13 +166,16 @@ response format in `plan_response.schema.json`.
 
 ### Reliable in a live demo
 
-- **Demo mode** replays recorded forecasts, so the demo works with no internet. Record real ones on the
-  morning of the demo with `python scripts/record_fixtures.py`. Without recordings, the repo ships
-  **synthetic** weather for 9–28 December 2026, labelled "synthetic" everywhere it appears.
+- **Recorded forecasts.** `python scripts/record_fixtures.py` (on Windows, double-click
+  `record_forecast.bat`) saves today's real forecast for every trip in `fixtures/recorded/`. Demo mode
+  replays them, so the demo works with no internet, and the hosted site uses them when the live weather
+  service refuses (shared cloud servers can hit its rate limit), labelled "recorded forecast (date)".
+  Without recordings, demo mode uses the **synthetic** weather in `fixtures/weather/` (9–28 December
+  2026), labelled "synthetic" everywhere it appears.
 - Weather is cached. If the service is down, High Stakes uses the last forecast or says there isn't one.
   It pauses network calls for a minute after a failure, so answers stay fast.
 - Sunrise and sunset are computed offline, so the daylight check never needs the network.
-- 84 automated tests, including the golden scenarios above, a simulated Gemini conversation and an
+- 87 automated tests, including the golden scenarios above, a simulated Gemini conversation and an
   end-to-end MCP test over stdio:
   `python -m pytest -q`.
 
@@ -214,6 +217,6 @@ web/               web form (Starlette): app.py, stub_planner.py (rules, no AI),
 data/              trips.json, places.json, gear_rules.json, VERIFY.md
 fixtures/weather/  recorded or synthetic Open-Meteo responses (demo mode, tests)
 scripts/           record_fixtures.py, make_synthetic_fixtures.py
-tests/             84 tests: data, scoring, weather, gear, OpenStreetMap, web, AI agent, golden scenarios, MCP
+tests/             87 tests: data, scoring, weather, gear, OpenStreetMap, web, AI agent, golden scenarios, MCP
 BUILD_PROMPT.md    the build plan and progress log
 ```

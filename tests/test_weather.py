@@ -77,3 +77,36 @@ def test_url_has_the_parameters_we_rely_on():
     for part in ["elevation=2217", "past_days=3", "forecast_days=16", "timezone=Europe%2FRome",
                  "snow_depth", "freezing_level_height", "wind_gusts_10m_max"]:
         assert part in url
+
+
+def _write_recording(dir_, trip, recorded_at="2026-12-13 14:00"):
+    import json
+    src = weather.FIXTURE_DIR / f"{weather.location_key(trip.lat, trip.lon, trip.max_elevation_m)}.json"
+    data = json.loads(src.read_text())
+    data.pop("_synthetic")
+    data["_recorded_at"] = recorded_at
+    dir_.mkdir(parents=True, exist_ok=True)
+    (dir_ / src.name).write_text(json.dumps(data))
+
+
+def test_live_mode_falls_back_to_a_recorded_forecast_on_429(live_mode, monkeypatch, tmp_path):
+    import io
+    import urllib.error
+    monkeypatch.setattr(live_mode, "rome_today", lambda: date(2026, 12, 12))
+    monkeypatch.setattr(live_mode, "RECORDED_DIR", tmp_path / "recorded")
+    t = get_trip("ostia-antica")
+    _write_recording(tmp_path / "recorded", t)
+
+    def too_many(url):
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, io.BytesIO(b""))
+    monkeypatch.setattr(live_mode, "_http_get_json", too_many)
+    w = live_mode.get_weather_day(t.lat, t.lon, date(2026, 12, 13), t.max_elevation_m)
+    assert w.available and w.source == "recorded forecast (2026-12-13 14:00)"
+
+
+def test_demo_mode_prefers_real_recordings(monkeypatch, tmp_path):
+    monkeypatch.setattr(weather, "RECORDED_DIR", tmp_path / "recorded")
+    t = get_trip("orvieto")
+    _write_recording(tmp_path / "recorded", t)
+    w = weather.get_weather_day(t.lat, t.lon, date(2026, 12, 13), t.max_elevation_m)
+    assert w.source.startswith("recorded forecast")

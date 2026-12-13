@@ -122,6 +122,10 @@ def _weather_notes(weathers: list[WeatherDay]) -> list[str]:
     if missing:
         notes.append("No weather forecast for some trips: " + "; ".join(missing)
                      + ". Verdicts are at least 'caution' and sunset times are computed offline.")
+    recorded = sorted({s for s in sources if s and s.startswith("recorded forecast")})
+    if recorded and not demo_mode():
+        notes.append("The live weather service didn't answer, so this uses a real forecast saved earlier: "
+                     + ", ".join(recorded) + ".")
     if any(s and "stale" in s for s in sources):
         notes.append("The weather service didn't answer; using an older cached forecast.")
     if sources:
