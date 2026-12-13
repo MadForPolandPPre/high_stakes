@@ -142,3 +142,15 @@ def test_app_switches_to_the_agent_when_a_key_exists(monkeypatch):
     assert agent_mode() == "llm"
     monkeypatch.setenv("AGENT_MODE", "stub")
     assert agent_mode() == "stub"
+
+
+def test_retries_without_thinking_setting_if_the_model_refuses_it(key):
+    calls = []
+
+    def post(url, payload, k):
+        calls.append("generationConfig" in payload)
+        if len(calls) == 1:
+            raise AgentError("Gemini answered HTTP 400: thinking_level is not supported for this model")
+        return text_part(ANSWER)
+    resp = plan_sync(REQ, post=post)
+    assert resp.options and calls == [True, False]

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time as clock
 import urllib.parse
 import urllib.request
@@ -166,9 +167,12 @@ def fetch_raw(lat: float, lon: float, elevation_m: float | None) -> tuple[dict |
             raise ValueError(data.get("reason", "unexpected response"))
     except Exception as exc:  # network down, timeout, bad response
         _last_failure = now
+        code = getattr(exc, "code", None)
+        detail = f"HTTP {code}" if code else type(exc).__name__
+        print(f"[weather] Open-Meteo request failed: {detail} {exc}", file=sys.stderr, flush=True)
         if cached:
             return cached["data"], "open-meteo (stale cache)", None
-        return None, "open-meteo", f"weather service unreachable ({type(exc).__name__})"
+        return None, "open-meteo", f"weather service unreachable ({detail})"
 
     _memory_cache[key] = (now, data)
     try:
