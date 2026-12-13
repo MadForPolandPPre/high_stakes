@@ -365,3 +365,7 @@ Include these sections:
 - Gemini was slow (38 s for one step): thinkingLevel minimal, compact `find_trips` output for the model,
   and the prompt no longer asks for `assess_trip` per pick (the app re-checks picks itself). 50 s per call,
   100 s overall.
+- Gemini answered HTTP 503 "high demand" and timed out. The agent now lists the models the key can use
+  (`GET /v1beta/models`), tries the preferred model, then up to 2 other Flash models (stable, non-lite,
+  newest first) on 503/429/500/404/timeouts, within a 60 s budget; 25 s per request. Bad keys (403) stop at once.
+  The answer's notes say which model replied.
