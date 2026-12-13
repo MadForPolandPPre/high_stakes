@@ -219,9 +219,11 @@ def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
     retried = False
     for step in range(MAX_STEPS):
         started = time.monotonic()
+        _log(f"step {step + 1}: asking {model_name()}...")
         try:
             data = post(url, {**base, "contents": contents}, key)
         except AgentError as exc:
+            _log(f"step {step + 1}: failed after {time.monotonic() - started:.1f}s: {exc}")
             # Some models don't accept the thinking setting: retry once without it.
             if "generationConfig" in base and "HTTP 400" in str(exc) and "think" in str(exc).lower():
                 base.pop("generationConfig")

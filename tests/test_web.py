@@ -122,3 +122,11 @@ def test_llm_mode_uses_agent_answer(monkeypatch):
     status, data = call("POST", "/api/plan", {"activity": "hiking", "date": "2026-12-13", "near": "Tivoli"})
     resp = PlanResponse.model_validate_json(data)
     assert resp.generated_by == "llm" and resp.summary == "From the agent."
+
+
+def test_prefer_ipv4_sorts_ipv4_first(monkeypatch):
+    import socket
+    from highstakes import net
+    fake = [(socket.AF_INET6, 1, 6, "", ("::1", 443, 0, 0)), (socket.AF_INET, 1, 6, "", ("1.2.3.4", 443))]
+    monkeypatch.setattr(net, "_original_getaddrinfo", lambda *a, **k: fake)
+    assert net._ipv4_first("example.com", 443)[0][0] == socket.AF_INET
