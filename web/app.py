@@ -116,8 +116,8 @@ app = Starlette(routes=[
 def main() -> None:
     import uvicorn
     parser = argparse.ArgumentParser(description="High Stakes web app")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
     args = parser.parse_args()
     agent = f"AI agent on ({agent_adapter.model_name()})" if agent_mode() == "llm" else "rule-based planner"
     print(f"High Stakes on http://{args.host}:{args.port}  "

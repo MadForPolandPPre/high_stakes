@@ -1,0 +1,18 @@
+# Render Blueprint: one free web service running the High Stakes web form.
+# Live weather (no DEMO_MODE). GEMINI_API_KEY is asked for in the Render dashboard;
+# leave it empty to run the rule-based planner only.
+services:
+  - type: web
+    name: high-stakes
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -r requirements.txt
+    startCommand: python web/app.py --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/config
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: GEMINI_API_KEY
+        sync: false
