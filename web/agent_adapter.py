@@ -38,7 +38,7 @@ from web import stub_planner
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = ""          # empty: the newest stable Flash model the key can use
 MAX_STEPS = 6
-HTTP_TIMEOUT_S = 30          # per request; a busy model is skipped rather than waited for
+HTTP_TIMEOUT_S = 40          # per request; a busy model is skipped rather than waited for
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
 MAX_MODELS = 4               # how many models to try when one is busy
 MODEL_BUDGET_S = 60          # don't start another model after this many seconds
@@ -280,8 +280,8 @@ def converse(req: PlanRequest, key: str, post=_http_post, model: str | None = No
     base = {
         "systemInstruction": {"parts": [{"text": PROMPT_PATH.read_text(encoding="utf-8")}]},
         "tools": [{"functionDeclarations": FUNCTION_DECLARATIONS}],
-        # Picking trips doesn't need deep reasoning: minimal thinking keeps answers fast.
-        "generationConfig": {"thinkingConfig": {"thinkingLevel": "minimal"}},
+        # Picking trips doesn't need deep reasoning: low thinking keeps answers fast.
+        "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
     }
     retried = False
     for step in range(MAX_STEPS):
@@ -352,20 +352,25 @@ def converse_once(req: PlanRequest, key: str, post=_http_post, model: str | None
     payload = {
         "systemInstruction": {"parts": [{"text": FAST_PROMPT_PATH.read_text(encoding="utf-8")}]},
         "contents": [{"role": "user", "parts": [{"text": message}]}],
+        # Low thinking: fast, and supported by Gemini 3.x Flash models ("minimal" isn't, on 3.7/3.8).
         "generationConfig": {"responseMimeType": "application/json",
-                             "thinkingConfig": {"thinkingLevel": "minimal"}},
+                             "thinkingConfig": {"thinkingLevel": "low"}},
     }
     started = time.monotonic()
     _log(f"one call: asking {model}...")
     try:
-        data = post(url, payload, key)
-    except AgentError as exc:
-        if "HTTP 400" in str(exc) and "think" in str(exc).lower():
-            payload["generationConfig"].pop("thinkingConfig")
+        try:
             data = post(url, payload, key)
-        else:
-            _log(f"one call: {model} failed after {time.monotonic() - started:.1f}s: {exc}")
-            raise
+        except AgentError as exc:
+            if "HTTP 400" in str(exc) and "think" in str(exc).lower():
+                _log(f"one call: {model} refused the thinking setting, retrying without it")
+                payload["generationConfig"].pop("thinkingConfig")
+                data = post(url, payload, key)
+            else:
+                raise
+    except AgentError as exc:
+        _log(f"one call: {model} failed after {time.monotonic() - started:.1f}s: {exc}")
+        raise
     _log(f"one call: {model} answered in {time.monotonic() - started:.1f}s")
     candidates = data.get("candidates") or []
     if not candidates:
