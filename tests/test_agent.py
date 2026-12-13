@@ -63,7 +63,7 @@ def test_tool_loop_builds_answer_from_the_tools(key):
                                   "profile": {"experience": "beginner"}}, signature="sig-2"),
         text_part(ANSWER),
     ])
-    resp = plan_sync(REQ, post=fake)
+    resp = plan_sync(REQ, post=fake, style="tools")
     assert resp.generated_by == "llm"
     assert [o.trip_id for o in resp.options] == ["tivoli-monte-catillo"]
     assert any("made-up-trail" in n for n in resp.notes)
@@ -92,10 +92,10 @@ def test_model_cannot_upgrade_a_verdict(key):
 
 
 def test_bad_json_is_retried_once_then_gives_up(key):
-    ok = plan_sync(REQ, post=FakeGemini([text_part("Sure! Here you go"), text_part(ANSWER)]))
+    ok = plan_sync(REQ, post=FakeGemini([text_part("Sure! Here you go"), text_part(ANSWER)]), style="tools")
     assert ok.options
     with pytest.raises(AgentError):
-        plan_sync(REQ, post=FakeGemini([text_part("nope"), text_part("still nope")]))
+        plan_sync(REQ, post=FakeGemini([text_part("nope"), text_part("still nope")]), style="tools")
 
 
 def test_unknown_tool_and_bad_args_are_reported_to_the_model():
@@ -152,7 +152,7 @@ def test_retries_without_thinking_setting_if_the_model_refuses_it(key):
         if len(calls) == 1:
             raise AgentError("Gemini answered HTTP 400: thinking_level is not supported for this model")
         return text_part(ANSWER)
-    resp = plan_sync(REQ, post=post)
+    resp = plan_sync(REQ, post=post, style="tools")
     assert resp.options and calls == [True, False]
 
 
@@ -166,12 +166,19 @@ MODEL_LIST = {"models": [
 ]}
 
 
-def test_candidate_models_prefers_configured_then_newest_stable_flash():
+def test_candidate_models_prefers_configured_then_newest_stable_flash(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash")
     models = agent_adapter.candidate_models("k", get=lambda url, key: MODEL_LIST)
-    assert models == ["gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.7-flash-lite"]
+    assert models == ["gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.7-flash-lite", "gemini-3.8-flash-preview"]
 
 
-def test_busy_model_falls_over_to_the_next_one(key):
+def test_without_a_setting_the_newest_stable_flash_goes_first():
+    models = agent_adapter.candidate_models("k", get=lambda url, key: MODEL_LIST)
+    assert models == ["gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.7-flash-lite", "gemini-3.8-flash-preview"]
+
+
+def test_busy_model_falls_over_to_the_next_one(key, monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash")
     used = []
 
     def post(url, payload, k):
@@ -194,3 +201,21 @@ def test_bad_key_does_not_try_other_models(key):
     with pytest.raises(AgentError, match="403"):
         plan_sync(REQ, post=post, get=lambda url, k: MODEL_LIST)
     assert len(used) == 1
+
+
+def test_one_call_mode_sends_the_trip_list_and_checks_the_picks(key):
+    fake = FakeGemini([text_part({**ANSWER, "picks": [
+        {"trip_id": "terminillo-summit", "why_it_fits": ["Big views"]},
+        {"trip_id": "tivoli-monte-catillo", "why_it_fits": ["Views over Tivoli"]}]})])
+    resp = plan_sync(REQ.model_copy(update={"experience": "beginner"}), post=fake)
+    sent = fake.payloads[0]
+    assert len(fake.payloads) == 1 and "tools" not in sent
+    assert sent["generationConfig"]["responseMimeType"] == "application/json"
+    assert "terminillo-summit" in sent["contents"][0]["parts"][0]["text"]  # the whole list goes in
+    assert [o.trip_id for o in resp.options] == ["tivoli-monte-catillo", "terminillo-summit"]  # unsafe last
+    assert resp.options[1].verdict == "not_recommended"
+
+
+def test_one_call_mode_bad_json_is_an_error(key):
+    with pytest.raises(AgentError, match="valid JSON"):
+        plan_sync(REQ, post=FakeGemini([text_part("not json at all")]))

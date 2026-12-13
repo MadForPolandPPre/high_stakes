@@ -153,7 +153,11 @@ High Stakes tools, picks up to 3 trips and explains them in plain words.
    `GEMINI_API_KEY`.
 3. Start the app as usual. It switches to the AI agent by itself (`AGENT_MODE=stub` forces the rules).
 
-The default model is `gemini-3.5-flash`. Set `GEMINI_MODEL=gemini-4-argon` if your key is on a paid tier.
+By default the agent asks Google which models your key can use and takes the newest stable Flash model;
+if one is overloaded it moves to the next (a lighter "lite" model is tried third). Set `GEMINI_MODEL` to
+force one, e.g. `gemini-4-argon` on a paid key. Each answer is a single Gemini call: your words plus the
+trip list go in, the picks come out, and the app checks every pick with the rules and the forecast.
+(`AGENT_STYLE=tools` switches to the step-by-step tool-calling version.)
 
 The AI only chooses and explains. Verdicts, numbers, weather and gear lists are rebuilt from the tools
 in `web/agent_adapter.py`, so the model can't upgrade a verdict or invent a distance, and the official

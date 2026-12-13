@@ -369,3 +369,8 @@ Include these sections:
   (`GET /v1beta/models`), tries the preferred model, then up to 2 other Flash models (stable, non-lite,
   newest first) on 503/429/500/404/timeouts, within a 60 s budget; 25 s per request. Bad keys (403) stop at once.
   The answer's notes say which model replied.
+- Still overloaded (503 + timeouts on three models). Default is now ONE Gemini call per answer
+  (`web/agent_prompt_fast.md`): the request plus the compact list of all trips go in, JSON picks come out
+  (`responseMimeType: application/json`). The app then assesses each pick with the rules and weather, as before,
+  and puts not_recommended picks last. `AGENT_STYLE=tools` keeps the tool-calling loop. Model order: GEMINI_MODEL if
+  set, else the newest stable Flash; two full models, then a lite one (faster, often less busy). 30 s per request.

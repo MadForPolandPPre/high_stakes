@@ -36,14 +36,15 @@ from highstakes.contract import DISCLAIMER, PlanRequest, PlanResponse, RequestUn
 from web import stub_planner
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_MODEL = "gemini-3.5-flash"
+DEFAULT_MODEL = ""          # empty: the newest stable Flash model the key can use
 MAX_STEPS = 6
-HTTP_TIMEOUT_S = 25          # per request; a busy model is skipped rather than waited for
+HTTP_TIMEOUT_S = 30          # per request; a busy model is skipped rather than waited for
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
-MAX_MODELS = 3               # how many models to try when one is busy
+MAX_MODELS = 4               # how many models to try when one is busy
 MODEL_BUDGET_S = 60          # don't start another model after this many seconds
 MODELS_CACHE_S = 3600
-PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt.md"
+PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt.md"            # tool-calling style
+FAST_PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt_fast.md"  # one-call style (default)
 ROOT = Path(__file__).resolve().parents[1]
 # Notepad on Windows often saves "gemini_key.txt" as "gemini_key.txt.txt": accept both.
 KEY_FILES = [ROOT / "gemini_key.txt", ROOT / "gemini_key.txt.txt"]
@@ -180,7 +181,12 @@ def api_key() -> str | None:
 
 
 def model_name() -> str:
-    return os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+    return os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL or "gemini-3.8-flash"
+
+
+def agent_style() -> str:
+    """'fast' (default): one Gemini call with the whole trip list. 'tools': the tool-calling loop."""
+    return "tools" if os.environ.get("AGENT_STYLE", "").strip().lower() == "tools" else "fast"
 
 
 def _http_post(url: str, payload: dict, key: str) -> dict:
@@ -240,10 +246,10 @@ def available_models(key: str, get=None) -> list[str]:
 def candidate_models(key: str, get=None) -> list[str]:
     """The preferred model first, then other Flash models this key has: stable before preview,
     full before lite, newest first. When one model is overloaded, the next is tried."""
-    preferred = model_name()
+    preferred = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     names = available_models(key, get)
     if not names:
-        return [preferred]
+        return [preferred or model_name()]
 
     def version(name: str) -> float:
         m = re.search(r"gemini-(\d+(?:\.\d+)?)", name)
@@ -251,8 +257,12 @@ def candidate_models(key: str, get=None) -> list[str]:
 
     flash = [n for n in names if "flash" in n and not any(w in n for w in _SKIP_WORDS)]
     flash.sort(key=lambda n: ("preview" in n or "exp" in n, "lite" in n, -version(n)))
-    order = ([preferred] if preferred in names else []) + [n for n in flash if n != preferred]
-    return order[:MAX_MODELS] or [preferred]
+    full = [n for n in flash if "lite" not in n]
+    lite = [n for n in flash if "lite" in n]
+    # Two full models, then the lighter ones: lite models are faster and often less busy.
+    mixed = full[:2] + lite[:1] + full[2:] + lite[1:]
+    order = ([preferred] if preferred in names else []) + [n for n in mixed if n != preferred]
+    return order[:MAX_MODELS] or [preferred or model_name()]
 
 
 def _worth_trying_another(error: AgentError) -> bool:
@@ -321,6 +331,53 @@ def _log(message: str) -> None:
     print(f"[agent] {message}", file=sys.stderr, flush=True)
 
 
+def trip_catalogue() -> list[dict]:
+    """Every curated trip, compact, for the one-call style."""
+    from highstakes.trips import load_trips
+    return [{
+        "trip_id": t.id, "name": t.name, "activity": t.activity, "area": t.area,
+        "distance_km": t.distance_km, "ascent_m": t.ascent_m, "max_elevation_m": t.max_elevation_m,
+        "difficulty": t.difficulty, "travel_min_car": t.travel_from_rome_min.car,
+        "travel_min_public_transport": t.travel_from_rome_min.public_transport,
+        "highlights": t.highlights, "verified": t.verified,
+    } for t in load_trips()]
+
+
+def converse_once(req: PlanRequest, key: str, post=_http_post, model: str | None = None) -> AgentAnswer:
+    """One Gemini call: request + trip list in, picks out. The app checks the picks afterwards."""
+    model = model or model_name()
+    url = GEMINI_URL.format(model=model)
+    message = ("Request:\n" + json.dumps(req.model_dump(mode="json"), ensure_ascii=False)
+               + "\n\nTrips High Stakes knows:\n" + json.dumps(trip_catalogue(), ensure_ascii=False))
+    payload = {
+        "systemInstruction": {"parts": [{"text": FAST_PROMPT_PATH.read_text(encoding="utf-8")}]},
+        "contents": [{"role": "user", "parts": [{"text": message}]}],
+        "generationConfig": {"responseMimeType": "application/json",
+                             "thinkingConfig": {"thinkingLevel": "minimal"}},
+    }
+    started = time.monotonic()
+    _log(f"one call: asking {model}...")
+    try:
+        data = post(url, payload, key)
+    except AgentError as exc:
+        if "HTTP 400" in str(exc) and "think" in str(exc).lower():
+            payload["generationConfig"].pop("thinkingConfig")
+            data = post(url, payload, key)
+        else:
+            _log(f"one call: {model} failed after {time.monotonic() - started:.1f}s: {exc}")
+            raise
+    _log(f"one call: {model} answered in {time.monotonic() - started:.1f}s")
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise AgentError(f"Gemini gave no answer ({(data.get('promptFeedback') or {}).get('blockReason', 'empty')})")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    try:
+        return _parse_answer(text)
+    except (ValueError, ValidationError) as exc:
+        raise AgentError(f"Gemini's answer wasn't valid JSON ({str(exc)[:120]})") from exc
+
+
 # ---------- turning the model's picks into the final answer ----------
 
 def _understood(req: PlanRequest, und: dict) -> PlanRequest:
@@ -357,6 +414,8 @@ def build_response(req: PlanRequest, ans: AgentAnswer) -> PlanResponse:
         why = [w for w in pick.why_it_fits if w.strip()][:5] or option.why_it_fits
         watch = stub_planner._dedupe(trip["verdict_reasons"] + [w for w in pick.watch_out if w.strip()])
         options.append(option.model_copy(update={"why_it_fits": why, "watch_out": watch}))
+    # Safety first: anything the rules say not to do goes to the end, whatever the model preferred.
+    options.sort(key=lambda o: o.verdict == "not_recommended")
 
     understood = RequestUnderstood(
         activity=plan_req.activity, start=plan_req.start or "Rome", area=plan_req.near, date=plan_req.date,
@@ -376,7 +435,7 @@ def build_response(req: PlanRequest, ans: AgentAnswer) -> PlanResponse:
     )
 
 
-def plan_sync(req: PlanRequest, post=_http_post, get=None) -> PlanResponse:
+def plan_sync(req: PlanRequest, post=_http_post, get=None, style: str | None = None) -> PlanResponse:
     key = api_key()
     if not key:
         raise AgentError("No Gemini API key: add gemini_key.txt or set GEMINI_API_KEY")
@@ -386,7 +445,10 @@ def plan_sync(req: PlanRequest, post=_http_post, get=None) -> PlanResponse:
         if failures and time.monotonic() - started > MODEL_BUDGET_S:
             break
         try:
-            answer = converse(req, key, post, model=model)
+            if (style or agent_style()) == "tools":
+                answer = converse(req, key, post, model=model)
+            else:
+                answer = converse_once(req, key, post, model=model)
         except AgentError as exc:
             failures.append(f"{model}: {exc}")
             if not _worth_trying_another(exc):
