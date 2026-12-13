@@ -23,6 +23,8 @@ import asyncio
 import json
 import os
 import re
+import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -36,7 +38,7 @@ from web import stub_planner
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-3.5-flash"
 MAX_STEPS = 8
-HTTP_TIMEOUT_S = 40
+HTTP_TIMEOUT_S = 45
 PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt.md"
 ROOT = Path(__file__).resolve().parents[1]
 # Notepad on Windows often saves "gemini_key.txt" as "gemini_key.txt.txt": accept both.
@@ -189,10 +191,22 @@ def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
     base = {
         "systemInstruction": {"parts": [{"text": PROMPT_PATH.read_text(encoding="utf-8")}]},
         "tools": [{"functionDeclarations": FUNCTION_DECLARATIONS}],
+        # Picking trips doesn't need deep reasoning: low thinking keeps answers fast.
+        "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
     }
     retried = False
-    for _ in range(MAX_STEPS):
-        data = post(url, {**base, "contents": contents}, key)
+    for step in range(MAX_STEPS):
+        started = time.monotonic()
+        try:
+            data = post(url, {**base, "contents": contents}, key)
+        except AgentError as exc:
+            # Some models don't accept the thinking setting: retry once without it.
+            if "generationConfig" in base and "HTTP 400" in str(exc) and "think" in str(exc).lower():
+                base.pop("generationConfig")
+                data = post(url, {**base, "contents": contents}, key)
+            else:
+                raise
+        _log(f"step {step + 1}: Gemini answered in {time.monotonic() - started:.1f}s")
         candidates = data.get("candidates") or []
         if not candidates:
             reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")
@@ -220,6 +234,10 @@ def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
             contents.append({"role": "user", "parts": [{"text":
                 f"That wasn't the JSON object I need ({str(exc)[:200]}). Reply with only the JSON object."}]})
     raise AgentError(f"Gemini didn't finish within {MAX_STEPS} steps")
+
+
+def _log(message: str) -> None:
+    print(f"[agent] {message}", file=sys.stderr, flush=True)
 
 
 # ---------- turning the model's picks into the final answer ----------

@@ -35,7 +35,7 @@ from highstakes.weather import demo_mode, rome_today  # noqa: E402
 from web import agent_adapter, stub_planner  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
-AGENT_TIMEOUT_S = 60
+AGENT_TIMEOUT_S = 90
 
 EQUIPMENT_LABELS = {
     "hiking_boots": "Hiking boots", "trekking_poles": "Trekking poles", "rain_jacket": "Rain jacket",
@@ -64,6 +64,7 @@ async def make_plan(req: PlanRequest) -> PlanResponse:
                 reason = str(exc)
             else:
                 reason = type(exc).__name__
+            print(f"[app] AI agent failed, using the rule-based planner: {reason}", file=sys.stderr, flush=True)
             fallback = await run_in_threadpool(stub_planner.plan, req)
             fallback.notes.insert(0, f"The AI agent didn't answer ({reason}), so this answer "
                                      "comes from the rule-based planner.")
