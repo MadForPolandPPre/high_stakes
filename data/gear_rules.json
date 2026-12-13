@@ -1,0 +1,130 @@
+[
+  {
+    "id": "every-trip",
+    "when": {},
+    "items": [
+      {"item": "Water: about {water_l} L", "category": "essential", "why": "About 0.5 L per hour of activity, more when it's hot"},
+      {"item": "Charged phone", "category": "essential", "why": "Maps, photos, and calling 112 in an emergency"},
+      {"item": "ID document", "category": "essential", "why": "You're expected to carry ID in Italy"}
+    ]
+  },
+  {
+    "id": "city-basics",
+    "when": {"activity": "city"},
+    "items": [
+      {"item": "Comfortable walking shoes", "category": "essential", "why": "Cobblestones, hills and stairs"},
+      {"item": "Some cash", "category": "essential", "why": "Small shops, bars and some ticket offices don't take cards"},
+      {"item": "Power bank", "category": "recommended", "why": "Maps and tickets drain the battery"},
+      {"item": "Check opening days and hours", "category": "recommended", "why": "Many Italian museums and sites close on Mondays"}
+    ]
+  },
+  {
+    "id": "city-rain",
+    "when": {"activity": "city", "precip_prob_above": 30},
+    "items": [
+      {"item": "Umbrella", "category": "essential", "why": "{precip}% chance of rain; favour the indoor sights"}
+    ]
+  },
+  {
+    "id": "hike-basics",
+    "when": {"activity": "hiking"},
+    "items": [
+      {"item": "Hiking shoes or boots", "category": "essential", "why": "Grip on rocky or muddy trails", "equipment": "hiking_boots"},
+      {"item": "Small backpack", "category": "essential", "why": "Hands free on the trail"},
+      {"item": "Snacks", "category": "essential", "why": "Energy for {hours} h of walking"},
+      {"item": "Offline map or downloaded GPX track", "category": "essential", "why": "Phone signal can drop in the hills"},
+      {"item": "Basic first-aid kit", "category": "essential", "why": "Blisters, scrapes and small cuts"},
+      {"item": "Windproof jacket", "category": "essential", "why": "Summits and ridges are windier and colder"}
+    ]
+  },
+  {
+    "id": "cold-forecast",
+    "when": {"temp_min_below_c": 5},
+    "items": [
+      {"item": "Warm layer (fleece or down)", "category": "essential", "why": "Down to {tmin} °C", "equipment": "warm_layers"},
+      {"item": "Hat and gloves", "category": "essential", "why": "Down to {tmin} °C"}
+    ]
+  },
+  {
+    "id": "cold-winter-mountain",
+    "when": {"min_max_elevation_m": 1500, "months": [11, 12, 1, 2, 3, 4]},
+    "items": [
+      {"item": "Warm layer (fleece or down)", "category": "essential", "why": "Winter at {max_elev} m is cold", "equipment": "warm_layers"},
+      {"item": "Hat and gloves", "category": "essential", "why": "Winter at {max_elev} m is cold"}
+    ]
+  },
+  {
+    "id": "hike-rain",
+    "when": {"activity": "hiking", "precip_prob_above": 30},
+    "items": [
+      {"item": "Rain jacket", "category": "essential", "why": "{precip}% chance of rain", "equipment": "rain_jacket"},
+      {"item": "Backpack rain cover", "category": "recommended", "why": "Keeps spare clothes dry"}
+    ]
+  },
+  {
+    "id": "hike-heavy-rain",
+    "when": {"activity": "hiking", "precip_prob_above": 60},
+    "items": [
+      {"item": "Spare socks", "category": "recommended", "why": "Wet feet cause blisters"}
+    ]
+  },
+  {
+    "id": "heat",
+    "when": {"temp_max_above_c": 26},
+    "items": [
+      {"item": "Sun hat", "category": "essential", "why": "Up to {tmax} °C"},
+      {"item": "Sunscreen", "category": "essential", "why": "Up to {tmax} °C"},
+      {"item": "Start early", "category": "recommended", "why": "Avoid the hottest hours"}
+    ]
+  },
+  {
+    "id": "long-day",
+    "when": {"activity": "hiking", "est_hours_above": 5},
+    "items": [
+      {"item": "Headlamp", "category": "essential", "why": "Long day: be ready if you're slower than planned", "equipment": "headlamp"}
+    ]
+  },
+  {
+    "id": "late-finish",
+    "when": {"activity": "hiking", "daylight_margin_below_h": 2},
+    "items": [
+      {"item": "Headlamp", "category": "essential", "why": "You'll finish close to sunset ({sunset})", "equipment": "headlamp"}
+    ]
+  },
+  {
+    "id": "snow",
+    "when": {"activity": "hiking", "snow_on_route": true},
+    "items": [
+      {"item": "Trekking poles", "category": "recommended", "why": "Balance on snow and ice", "equipment": "trekking_poles"},
+      {"item": "Gaiters", "category": "recommended", "why": "Keep snow out of your boots"},
+      {"item": "Microspikes", "category": "recommended", "why": "Grip on icy or packed-snow paths", "equipment": "microspikes"}
+    ]
+  },
+  {
+    "id": "snow-steep",
+    "when": {"activity": "hiking", "snow_on_route": true, "exposed_or_steep": true},
+    "items": [
+      {"item": "Crampons", "category": "technical", "why": "Only with training. Otherwise choose a lower route or go with a certified guide (guida alpina)", "equipment": "crampons"},
+      {"item": "Ice axe", "category": "technical", "why": "Only with training. Otherwise choose a lower route or go with a certified guide (guida alpina)", "equipment": "ice_axe"},
+      {"item": "Helmet", "category": "technical", "why": "Falling ice and rock on steep winter slopes", "equipment": "helmet"},
+      {"item": "Check the Meteomont avalanche bulletin", "category": "essential", "why": "Snow on steep slopes can avalanche"}
+    ]
+  },
+  {
+    "id": "via-ferrata",
+    "when": {"activity": "hiking", "difficulty_in": ["EEA"]},
+    "items": [
+      {"item": "Helmet", "category": "technical", "why": "Required on via ferrata", "equipment": "helmet"},
+      {"item": "Harness", "category": "technical", "why": "Required on via ferrata (training needed)"},
+      {"item": "Via ferrata set", "category": "technical", "why": "Required on via ferrata (training needed)"}
+    ]
+  },
+  {
+    "id": "no-forecast",
+    "when": {"activity": "hiking", "no_forecast": true},
+    "items": [
+      {"item": "Rain jacket", "category": "recommended", "why": "No forecast yet: be ready for any weather", "equipment": "rain_jacket"},
+      {"item": "Warm layer (fleece or down)", "category": "recommended", "why": "No forecast yet: be ready for any weather", "equipment": "warm_layers"}
+    ]
+  }
+]

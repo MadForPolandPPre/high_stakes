@@ -1,2 +1,192 @@
-# high_stakes
-An agent creating a report on possibilities for hiking or trips under specific circumstances
+# High Stakes
+
+**Day-trip tools for AI agents that check the weather, the daylight and your experience before
+suggesting a hike, and say "not today" when they should.**
+
+High Stakes is an MCP server plus a no-login web form for planning hikes and city trips around Rome.
+You describe your day ("easy hike near Tivoli, under 10 km, tomorrow, beginner"); it answers with up to
+three options, each with that day's weather at the summit, the time you'd be back versus sunset, an
+honest verdict (**go / caution / not recommended**) and a gear list made for you.
+
+Built for lablab.ai's AGENT STACK 48 hackathon, *Tools & Toolkits for AI Agents* track.
+
+---
+
+## The problem
+
+Most bad days in the hills around Rome start with a reasonable-sounding plan that nobody checked
+against the actual conditions: setting off too late on a short December day, finding snow and ice
+at 2,000 m with trainers on, or picking a trail that's beyond your experience.
+
+The tools people use today each cover one piece:
+
+- **Route apps** (Komoot, AllTrails, Wikiloc) show *where* to go, not whether *you* should go *on that day*.
+- **Weather apps** forecast the town at the bottom, not the ridge at the top.
+- **General AI chatbots** answer confidently and can invent trails, distances and conditions.
+
+Nobody puts the trail, the forecast at altitude, the daylight, your fitness, your experience and your
+gear into one decision, and explains it.
+
+## What High Stakes does
+
+| You say | High Stakes answers |
+|---|---|
+| Easy hike near Tivoli, 0–10 km, tomorrow, beginner, I have boots | **Monte Catillo loop**: 7.5 km, 450 m climb, about 2 h 50'. Mainly clear, −1 to 8 °C. Back by 11:30, sunset 16:38. Bring 1.5 L of water, a warm layer, hat and gloves. |
+| Terminillo summit, first time in snow, December | **Not recommended**: grade EE is above beginner level, and there's snow on steep terrain. *You don't have: crampons, ice axe, helmet.* Here are two safer hikes instead. |
+| City trip by train on a rainy day | Orvieto, Bracciano and Anagni first (mostly indoors). Ostia Antica drops down: 90% of that visit is outdoors. |
+
+*Example answers from the demo data (synthetic weather for 13 and 15 December 2026).*
+
+## How it works
+
+```
+ Web form (no login) ──► rule-based planner ─┐
+                                             ├──► High Stakes core ──► curated trips (data/trips.json)
+ Any AI agent ──MCP──► High Stakes MCP server┘      (Python)       ├─► Open-Meteo weather at the summit
+ (Claude Desktop, Gemini, ...)                                      ├─► sunrise/sunset (computed offline)
+                                                                    ├─► gear rules (data/gear_rules.json)
+                                                                    └─► OpenStreetMap (fallback leads)
+```
+
+Five MCP tools, usable by any agent:
+
+| Tool | What it does |
+|---|---|
+| `find_trips` | Filters curated trips by area, distance, experience and transport, then ranks them with weather, daylight and reasons |
+| `get_trip_details` | Full trip record, difficulty explained, time for each fitness level, map link |
+| `get_weather` | Forecast at any place **and elevation**: snow depth, freezing level, gusts, sunrise and sunset |
+| `assess_trip` | The verdict with its reasons, a score breakdown, a daylight plan and safer alternatives |
+| `get_gear_list` | Essential, recommended and technical gear from season, weather, elevation, duration and what you own |
+
+### The design rule: code decides the facts, the AI explains, the person chooses
+
+- **Every fact comes from data or code.** Scores, verdicts and gear lists are deterministic Python
+  (`highstakes/scoring.py`, `highstakes/gear.py`). The AI can explain a verdict but is told never to
+  upgrade it, and the web form works without any AI at all.
+- **Every number has a reason.** "7.5 km, inside your 0–10 km range". "Back around 11:28 if you leave at
+  08:00; sunset 16:38, about 5 h of light to spare".
+- **It shows what you *can't* do, and why.** Ask for Terminillo as a beginner and you see it marked
+  *not recommended*, with the missing gear, next to safer options. It doesn't just disappear.
+- **It says when it doesn't know.** No forecast means "no forecast" and a caution verdict, never a guess.
+  Unchecked trip data is labelled *unverified*. OpenStreetMap routes are shown only as leads, with no
+  verdict and no gear list.
+
+### How verdicts are decided
+
+- **Not recommended:**
+  - grade above your experience
+  - thunderstorms on an exposed route
+  - gusts of 80 km/h or more above 1,000 m
+  - snow or ice on steep terrain without crampons, ice axe and helmet, or without winter training
+  - finishing after sunset
+- **Caution:**
+  - rain chance of 60% or more
+  - gusts of 50 km/h or more above 1,000 m
+  - 32 °C or hotter
+  - any snow on the route
+  - less than 1 h of daylight to spare
+  - outside the usual season for that trip
+  - no forecast available
+  - unverified trip data
+- **Go:** everything else.
+
+## Try it
+
+Needs Python 3.11+.
+
+```bash
+git clone https://github.com/MadForPolandPPre/high_stakes && cd high_stakes
+pip install -r requirements.txt
+DEMO_MODE=1 python web/app.py          # then open http://127.0.0.1:8080
+```
+
+On Windows PowerShell, run `$env:DEMO_MODE="1"` first, then `python web/app.py`. Drop `DEMO_MODE=1`
+to use live forecasts.
+
+**Demo walkthrough:** click the three example signposts on the empty page.
+1. *Easy hike near Tivoli*: a good match, with its weather, daylight and gear checklist.
+2. *Terminillo, first time in snow*: the safety story, with the missing gear and safer alternatives.
+3. *City trip by train*: then switch the date to 15 December (a rainy day in the demo data) and watch
+   the indoor sights move up.
+
+### Use it from any AI agent (MCP)
+
+```bash
+python mcp_server/server.py                      # stdio: Claude Desktop, MCP Inspector
+python mcp_server/server.py --http --port 8000   # streamable HTTP at http://127.0.0.1:8000/mcp
+npx @modelcontextprotocol/inspector python mcp_server/server.py   # click through the tools in a browser
+```
+
+Claude Desktop: Settings → Developer → Edit Config. On Windows, use `.venv\\Scripts\\python.exe`
+and double backslashes.
+
+```json
+{
+  "mcpServers": {
+    "high-stakes": {
+      "command": "/ABSOLUTE/PATH/high_stakes/.venv/bin/python",
+      "args": ["/ABSOLUTE/PATH/high_stakes/mcp_server/server.py"]
+    }
+  }
+}
+```
+
+Then ask: *"Find me an easy hike near Tivoli for tomorrow, under 10 km."*
+
+The web form can also use an LLM agent: start it with `AGENT_MODE=llm` and implement
+`web/agent_adapter.py`. The system prompt is in [AGENT_SYSTEM_PROMPT.md](AGENT_SYSTEM_PROMPT.md) and the
+response format in `plan_response.schema.json`. If the agent fails or takes more than 45 s, the form
+falls back to the rule-based planner.
+
+### Reliable in a live demo
+
+- **Demo mode** replays recorded forecasts, so the demo works with no internet. Record real ones on the
+  morning of the demo with `python scripts/record_fixtures.py`. Without recordings, the repo ships
+  **synthetic** weather for 9–28 December 2026, labelled "synthetic" everywhere it appears.
+- Weather is cached. If the service is down, High Stakes uses the last forecast or says there isn't one.
+  It pauses network calls for a minute after a failure, so answers stay fast.
+- Sunrise and sunset are computed offline, so the daylight check never needs the network.
+- 75 automated tests, including the golden scenarios above and an end-to-end MCP test over stdio:
+  `python -m pytest -q`.
+
+## Path to adoption
+
+- **Hiking clubs and CAI sections** already maintain trail data. A region's trips are one plain JSON
+  file that a club can verify and own (`data/VERIFY.md` is the checklist). Clubs can embed the form
+  for members and school groups.
+- **Tourist offices, Pro Loco and outdoor shops** can embed the form. The gear list is a natural link
+  to a shop.
+- **Any AI assistant** can use it through MCP with one config entry. That's the main point of the Tools
+  track: agents get rule-checked outdoor safety data instead of improvising it.
+- **Scaling** means adding regional trip files. The OpenStreetMap fallback already finds candidate
+  routes elsewhere, which then go through the same human verification step.
+
+## Limitations
+
+- The curated data covers Rome and Lazio: 25 trips drafted by AI that the team is verifying.
+  Unverified trips can never be better than *caution*.
+- Walking times use a standard formula ((km / 4 + climb / 500) × a fitness factor), so they're estimates.
+- Snow and wind come from a weather model at the summit's elevation. It's not an avalanche bulletin
+  (check Meteomont) and doesn't replace local knowledge or a certified guide.
+- Public transport times are only known from Rome.
+
+## Data and credits
+
+- Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+- Map and route data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL),
+  via Nominatim and Overpass.
+- Trail difficulty grades follow the CAI scale (T, E, EE, EEA).
+
+## Project layout
+
+```
+highstakes/        core logic: models, contract, trips, places, weather, sun, scoring, gear, osm, tools
+mcp_server/        the MCP server (5 tools, thin wrappers over highstakes/tools.py)
+web/               web form (Starlette): app.py, stub_planner.py (rules, no AI),
+                   agent_adapter.py (LLM agent hook), static/ (HTML, CSS, JS)
+data/              trips.json, places.json, gear_rules.json, VERIFY.md
+fixtures/weather/  recorded or synthetic Open-Meteo responses (demo mode, tests)
+scripts/           record_fixtures.py, make_synthetic_fixtures.py
+tests/             75 tests: data, scoring, weather, gear, OpenStreetMap, web, golden scenarios, MCP over stdio
+BUILD_PROMPT.md    the build plan and progress log
+```

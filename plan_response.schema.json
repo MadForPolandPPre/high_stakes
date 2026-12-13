@@ -1,0 +1,468 @@
+{
+  "$defs": {
+    "Gear": {
+      "properties": {
+        "essential": {
+          "items": {
+            "$ref": "#/$defs/GearItem"
+          },
+          "title": "Essential",
+          "type": "array"
+        },
+        "recommended": {
+          "items": {
+            "$ref": "#/$defs/GearItem"
+          },
+          "title": "Recommended",
+          "type": "array"
+        },
+        "technical": {
+          "items": {
+            "$ref": "#/$defs/GearItem"
+          },
+          "title": "Technical",
+          "type": "array"
+        }
+      },
+      "title": "Gear",
+      "type": "object"
+    },
+    "GearItem": {
+      "properties": {
+        "item": {
+          "title": "Item",
+          "type": "string"
+        },
+        "why": {
+          "title": "Why",
+          "type": "string"
+        },
+        "owned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owned"
+        }
+      },
+      "required": [
+        "item",
+        "why"
+      ],
+      "title": "GearItem",
+      "type": "object"
+    },
+    "Option": {
+      "properties": {
+        "trip_id": {
+          "title": "Trip Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "verified": {
+          "title": "Verified",
+          "type": "boolean"
+        },
+        "match_score": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Match Score",
+          "type": "integer"
+        },
+        "verdict": {
+          "enum": [
+            "go",
+            "caution",
+            "not_recommended"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "why_it_fits": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Why It Fits",
+          "type": "array"
+        },
+        "watch_out": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Watch Out",
+          "type": "array"
+        },
+        "stats": {
+          "$ref": "#/$defs/Stats"
+        },
+        "weather": {
+          "$ref": "#/$defs/Weather"
+        },
+        "gear": {
+          "$ref": "#/$defs/Gear"
+        },
+        "missing_required": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Required",
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Links",
+          "type": "array"
+        }
+      },
+      "required": [
+        "trip_id",
+        "name",
+        "verified",
+        "match_score",
+        "verdict",
+        "why_it_fits",
+        "watch_out",
+        "stats",
+        "weather",
+        "gear"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "RequestUnderstood": {
+      "properties": {
+        "activity": {
+          "enum": [
+            "hiking",
+            "city"
+          ],
+          "title": "Activity",
+          "type": "string"
+        },
+        "start": {
+          "title": "Start",
+          "type": "string"
+        },
+        "area": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Area"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "distance_km_min": {
+          "title": "Distance Km Min",
+          "type": "number"
+        },
+        "distance_km_max": {
+          "title": "Distance Km Max",
+          "type": "number"
+        },
+        "fitness": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Fitness",
+          "type": "string"
+        },
+        "experience": {
+          "enum": [
+            "beginner",
+            "intermediate",
+            "experienced",
+            "expert_alpine"
+          ],
+          "title": "Experience",
+          "type": "string"
+        },
+        "equipment": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Equipment",
+          "type": "array"
+        },
+        "transport": {
+          "enum": [
+            "car",
+            "public_transport"
+          ],
+          "title": "Transport",
+          "type": "string"
+        }
+      },
+      "required": [
+        "activity",
+        "start",
+        "date",
+        "distance_km_min",
+        "distance_km_max",
+        "fitness",
+        "experience",
+        "equipment",
+        "transport"
+      ],
+      "title": "RequestUnderstood",
+      "type": "object"
+    },
+    "Stats": {
+      "properties": {
+        "distance_km": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Distance Km"
+        },
+        "ascent_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ascent M"
+        },
+        "est_hours": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Est Hours"
+        },
+        "difficulty": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Difficulty"
+        },
+        "travel_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Travel Minutes"
+        },
+        "travel_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "car",
+                "public_transport"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Travel Mode"
+        }
+      },
+      "title": "Stats",
+      "type": "object"
+    },
+    "Weather": {
+      "properties": {
+        "available": {
+          "default": false,
+          "title": "Available",
+          "type": "boolean"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "temp_min_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temp Min C"
+        },
+        "temp_max_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temp Max C"
+        },
+        "precip_prob_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Precip Prob Pct"
+        },
+        "wind_gust_kmh": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wind Gust Kmh"
+        },
+        "sunrise": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "HH:MM",
+          "title": "Sunrise"
+        },
+        "sunset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "HH:MM",
+          "title": "Sunset"
+        }
+      },
+      "title": "Weather",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "request_understood": {
+      "$ref": "#/$defs/RequestUnderstood"
+    },
+    "assumptions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "options": {
+      "items": {
+        "$ref": "#/$defs/Option"
+      },
+      "maxItems": 3,
+      "title": "Options",
+      "type": "array"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "questions_for_user": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 2,
+      "title": "Questions For User",
+      "type": "array"
+    },
+    "disclaimer": {
+      "title": "Disclaimer",
+      "type": "string"
+    },
+    "generated_by": {
+      "enum": [
+        "llm",
+        "stub"
+      ],
+      "title": "Generated By",
+      "type": "string"
+    }
+  },
+  "required": [
+    "summary",
+    "request_understood",
+    "disclaimer",
+    "generated_by"
+  ],
+  "title": "PlanResponse",
+  "type": "object"
+}

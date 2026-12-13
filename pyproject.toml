@@ -1,0 +1,9 @@
+[project]
+name = "high-stakes"
+version = "0.1.0"
+description = "MCP tools that help AI agents plan safe day trips around Rome"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
