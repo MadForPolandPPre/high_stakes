@@ -100,8 +100,9 @@ pip install -r requirements.txt
 DEMO_MODE=1 python web/app.py          # then open http://127.0.0.1:8080
 ```
 
-On Windows PowerShell, run `$env:DEMO_MODE="1"` first, then `python web/app.py`. Drop `DEMO_MODE=1`
-to use live forecasts.
+On Windows you can simply double-click **`start_demo.bat`**: it installs everything the first time
+(in a local `.venv` folder) and starts the demo. In PowerShell, run `$env:DEMO_MODE="1"` first, then
+`python web/app.py`. Drop `DEMO_MODE=1` to use live forecasts.
 
 **Demo walkthrough:** click the three example signposts on the empty page.
 1. *Easy hike near Tivoli*: a good match, with its weather, daylight and gear checklist.
