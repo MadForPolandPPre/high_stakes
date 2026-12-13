@@ -23,9 +23,9 @@ an "unverified" warning and never gives it more than a **caution** verdict.
 6. Run `python -m pytest -q` to be sure everything still works.
 
 ## Do these first (they're in the demo)
-- [ ] `tivoli-monte-catillo`: Monte Catillo loop from Tivoli
-- [ ] `terminillo-summit`: Monte Terminillo summit (check the winter vs summer grade)
-- [ ] `rieti-monte-navegna`: **placeholder data**, replace everything with the real route (Riccardo knows it)
+- [x] `tivoli-monte-catillo`: Monte Catillo loop from Tivoli
+- [x] `terminillo-summit`: Monte Terminillo summit (check the winter vs summer grade)
+- [x] `rieti-monte-navegna`
 - [ ] `lucretili-monte-gennaro`: Monte Gennaro
 - [ ] `tivoli-villas`: Villa d'Este and Villa Adriana
 - [ ] `anagni`: rainy-day city option (mostly indoors)

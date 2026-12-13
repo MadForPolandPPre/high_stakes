@@ -20,8 +20,9 @@ def test_1_hike_near_tivoli_for_a_beginner():
     assert top["trip_id"] == "tivoli-monte-catillo"
     assert top["weather_summary"]["available"]
     assert top["daylight"]["margin_h"] > 1
-    assert top["verdict"] == "caution"  # only because the data is unverified
-    assert any("not yet verified" in w for w in top["warnings"])
+    assert top["verified"] is True
+    assert top["verdict"] == "go"  # checked data, clear day, plenty of daylight
+    assert not any("not yet verified" in w for w in top["warnings"])
 
 
 def test_2_terminillo_in_december_for_a_beginner():
