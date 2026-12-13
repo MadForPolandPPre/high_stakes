@@ -58,9 +58,19 @@ async function loadConfig() {
   } catch (_) { /* keep defaults: the form still works */ }
   form.date.value = config.tomorrow || new Date(Date.now() + 864e5).toISOString().slice(0, 10);
   document.getElementById("demo-badge").hidden = !config.demo_mode;
-  document.getElementById("free-text-hint").textContent = config.agent_mode === "llm"
-    ? "Read by the AI agent, together with the fields above."
-    : "Only the AI agent reads this. Right now answers come from the rule-based planner, which uses the fields above.";
+  if (config.agent_mode === "llm") {
+    // With the AI agent on, describing your day in your own words comes first.
+    const field = document.getElementById("free-text-field");
+    form.querySelector(".planner-title").after(field);
+    document.getElementById("free-text-label").textContent = "Describe your day";
+    form.free_text.rows = 3;
+    form.free_text.placeholder = "e.g. an easy hike with great views to take my girlfriend on Saturday";
+    document.getElementById("free-text-hint").textContent =
+      "Say it in your own words. The fields below are optional: what you write here wins.";
+  } else {
+    document.getElementById("free-text-hint").textContent =
+      "Only the AI agent reads this. Right now answers come from the rule-based planner, which uses the fields above.";
+  }
 
   const list = document.getElementById("places");
   for (const p of config.places || []) list.append(el("option", { value: p }));
@@ -110,7 +120,8 @@ function showLoading() {
   results.setAttribute("aria-busy", "true");
   results.replaceChildren(el("p", { className: "loading" },
     el("span", { className: "marker", ariaHidden: "true" }),
-    "Checking trails, weather and daylight…"));
+    config.agent_mode === "llm" ? "Reading your request, then checking trails, weather and daylight…"
+                                : "Checking trails, weather and daylight…"));
 }
 
 function showError(title, details = []) {

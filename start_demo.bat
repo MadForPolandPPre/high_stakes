@@ -41,6 +41,14 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 set "DEMO_MODE=1"
+set "HASKEY="
+if exist "gemini_key.txt" set "HASKEY=1"
+if exist "gemini_key.txt.txt" set "HASKEY=1"
+if defined HASKEY (
+  echo AI agent: on. Your Gemini key from gemini_key.txt will be used.
+) else (
+  echo AI agent: off. To turn it on, save your Gemini API key in a file called gemini_key.txt in this folder.
+)
 echo.
 echo High Stakes is running with demo weather.
 echo Open http://127.0.0.1:8080 in your browser.
