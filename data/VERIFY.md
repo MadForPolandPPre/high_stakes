@@ -26,7 +26,7 @@ an "unverified" warning and never gives it more than a **caution** verdict.
 - [x] `tivoli-monte-catillo`: Monte Catillo loop from Tivoli
 - [x] `terminillo-summit`: Monte Terminillo summit (check the winter vs summer grade)
 - [x] `rieti-monte-navegna`
-- [ ] `navegna-vallecupola`: new short route; distance from Riccardo, confirm the climb and start point
+- [x] `navegna-vallecupola`
 - [ ] `lucretili-monte-gennaro`: Monte Gennaro
 - [ ] `tivoli-villas`: Villa d'Este and Villa Adriana
 - [ ] `anagni`: rainy-day city option (mostly indoors)
