@@ -38,7 +38,11 @@ from web import stub_planner
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-3.5-flash"
 MAX_STEPS = 6
-HTTP_TIMEOUT_S = 50
+HTTP_TIMEOUT_S = 25          # per request; a busy model is skipped rather than waited for
+MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
+MAX_MODELS = 3               # how many models to try when one is busy
+MODEL_BUDGET_S = 60          # don't start another model after this many seconds
+MODELS_CACHE_S = 3600
 PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt.md"
 ROOT = Path(__file__).resolve().parents[1]
 # Notepad on Windows often saves "gemini_key.txt" as "gemini_key.txt.txt": accept both.
@@ -184,6 +188,14 @@ def _http_post(url: str, payload: dict, key: str) -> dict:
         url, data=json.dumps(payload).encode("utf-8"), method="POST",
         headers={"Content-Type": "application/json", "x-goog-api-key": key},
     )
+    return _send(req)
+
+
+def _http_get(url: str, key: str) -> dict:
+    return _send(urllib.request.Request(url, headers={"x-goog-api-key": key}))
+
+
+def _send(req: urllib.request.Request) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -205,9 +217,54 @@ def _parse_answer(text: str) -> AgentAnswer:
     return AgentAnswer.model_validate(json.loads(cleaned[start:end + 1]))
 
 
-def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
+_models_cache: tuple[float, list[str]] = (0.0, [])
+_SKIP_WORDS = ("tts", "image", "audio", "live", "embedding", "native", "robotics", "computer-use")
+
+
+def available_models(key: str, get=None) -> list[str]:
+    """Models this key can call with generateContent (cached for an hour). [] if unknown."""
+    global _models_cache
+    if _models_cache[1] and time.time() - _models_cache[0] < MODELS_CACHE_S:
+        return _models_cache[1]
+    try:
+        data = (get or _http_get)(MODELS_URL, key)
+    except AgentError as exc:
+        _log(f"couldn't list models: {exc}")
+        return []
+    names = [m.get("name", "").removeprefix("models/") for m in data.get("models", [])
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    _models_cache = (time.time(), names)
+    return names
+
+
+def candidate_models(key: str, get=None) -> list[str]:
+    """The preferred model first, then other Flash models this key has: stable before preview,
+    full before lite, newest first. When one model is overloaded, the next is tried."""
+    preferred = model_name()
+    names = available_models(key, get)
+    if not names:
+        return [preferred]
+
+    def version(name: str) -> float:
+        m = re.search(r"gemini-(\d+(?:\.\d+)?)", name)
+        return float(m.group(1)) if m else 0.0
+
+    flash = [n for n in names if "flash" in n and not any(w in n for w in _SKIP_WORDS)]
+    flash.sort(key=lambda n: ("preview" in n or "exp" in n, "lite" in n, -version(n)))
+    order = ([preferred] if preferred in names else []) + [n for n in flash if n != preferred]
+    return order[:MAX_MODELS] or [preferred]
+
+
+def _worth_trying_another(error: AgentError) -> bool:
+    text = str(error)
+    return any(code in text for code in ("HTTP 503", "HTTP 429", "HTTP 500", "HTTP 404", "TimeoutError",
+                                        "didn't finish", "gave no answer"))
+
+
+def converse(req: PlanRequest, key: str, post=_http_post, model: str | None = None) -> AgentAnswer:
     """Run the tool-calling loop until Gemini returns its JSON answer."""
-    url = GEMINI_URL.format(model=model_name())
+    model = model or model_name()
+    url = GEMINI_URL.format(model=model)
     request_json = req.model_dump(mode="json")
     contents = [{"role": "user", "parts": [{"text": "Plan this request:\n" + json.dumps(request_json, ensure_ascii=False)}]}]
     base = {
@@ -219,7 +276,7 @@ def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
     retried = False
     for step in range(MAX_STEPS):
         started = time.monotonic()
-        _log(f"step {step + 1}: asking {model_name()}...")
+        _log(f"step {step + 1}: asking {model}...")
         try:
             data = post(url, {**base, "contents": contents}, key)
         except AgentError as exc:
@@ -319,11 +376,27 @@ def build_response(req: PlanRequest, ans: AgentAnswer) -> PlanResponse:
     )
 
 
-def plan_sync(req: PlanRequest, post=_http_post) -> PlanResponse:
+def plan_sync(req: PlanRequest, post=_http_post, get=None) -> PlanResponse:
     key = api_key()
     if not key:
         raise AgentError("No Gemini API key: add gemini_key.txt or set GEMINI_API_KEY")
-    return build_response(req, converse(req, key, post))
+    started = time.monotonic()
+    failures = []
+    for model in candidate_models(key, get):
+        if failures and time.monotonic() - started > MODEL_BUDGET_S:
+            break
+        try:
+            answer = converse(req, key, post, model=model)
+        except AgentError as exc:
+            failures.append(f"{model}: {exc}")
+            if not _worth_trying_another(exc):
+                raise
+            _log(f"{model} is busy or slow, trying the next model")
+            continue
+        response = build_response(req, answer)
+        response.notes.append(f"AI model: {model}")
+        return response
+    raise AgentError("Every Gemini model tried was busy or slow (" + "; ".join(failures)[:300] + ")")
 
 
 async def plan_with_llm(req: PlanRequest) -> PlanResponse:

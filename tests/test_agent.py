@@ -154,3 +154,43 @@ def test_retries_without_thinking_setting_if_the_model_refuses_it(key):
         return text_part(ANSWER)
     resp = plan_sync(REQ, post=post)
     assert resp.options and calls == [True, False]
+
+
+MODEL_LIST = {"models": [
+    {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.7-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+    {"name": "models/gemini-3.7-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.8-flash-preview", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.7-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/text-embedding-9", "supportedGenerationMethods": ["embedContent"]},
+]}
+
+
+def test_candidate_models_prefers_configured_then_newest_stable_flash():
+    models = agent_adapter.candidate_models("k", get=lambda url, key: MODEL_LIST)
+    assert models == ["gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.7-flash-lite"]
+
+
+def test_busy_model_falls_over_to_the_next_one(key):
+    used = []
+
+    def post(url, payload, k):
+        model = url.split("/models/")[1].split(":")[0]
+        used.append(model)
+        if model == "gemini-3.5-flash":
+            raise AgentError("Gemini answered HTTP 503: This model is currently experiencing high demand.")
+        return text_part(ANSWER)
+    resp = plan_sync(REQ, post=post, get=lambda url, k: MODEL_LIST)
+    assert used == ["gemini-3.5-flash", "gemini-3.7-flash"]
+    assert resp.generated_by == "llm" and "AI model: gemini-3.7-flash" in resp.notes
+
+
+def test_bad_key_does_not_try_other_models(key):
+    used = []
+
+    def post(url, payload, k):
+        used.append(url)
+        raise AgentError("Gemini answered HTTP 403: API key not valid")
+    with pytest.raises(AgentError, match="403"):
+        plan_sync(REQ, post=post, get=lambda url, k: MODEL_LIST)
+    assert len(used) == 1

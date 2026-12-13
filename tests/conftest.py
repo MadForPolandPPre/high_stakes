@@ -12,6 +12,11 @@ def demo_mode(monkeypatch, tmp_path):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("AGENT_MODE", raising=False)
     monkeypatch.setattr(agent_adapter, "KEY_FILES", [tmp_path / "no_key.txt"])
+    monkeypatch.setattr(agent_adapter, "_models_cache", (0.0, []))
+
+    def no_model_list(url, key):
+        raise agent_adapter.AgentError("model list not available in tests")
+    monkeypatch.setattr(agent_adapter, "_http_get", no_model_list)
 
 
 @pytest.fixture
