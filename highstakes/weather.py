@@ -89,7 +89,7 @@ class WeatherDay(BaseModel):
             return f"No forecast: {self.reason}"
         parts = [self.label or "Weather"]
         if self.temp_min_c is not None and self.temp_max_c is not None:
-            parts.append(f"{self.temp_min_c:.0f} to {self.temp_max_c:.0f} °C")
+            parts.append(f"{round(self.temp_min_c)} to {round(self.temp_max_c)} °C")  # round() avoids "-0"
         if self.precip_prob_pct is not None:
             kind = "rain/snow" if (self.temp_max_c is not None and self.temp_max_c <= 2) else "rain"
             parts.append(f"{kind} {self.precip_prob_pct:.0f}%")
