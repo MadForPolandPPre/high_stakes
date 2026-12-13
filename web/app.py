@@ -28,7 +28,7 @@ from starlette.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.routing import Mount, Route  # noqa: E402
 from starlette.staticfiles import StaticFiles  # noqa: E402
 
-from highstakes import places  # noqa: E402
+from highstakes import net, places  # noqa: E402
 from highstakes.contract import PlanRequest, PlanResponse  # noqa: E402
 from highstakes.models import EQUIPMENT  # noqa: E402
 from highstakes.weather import demo_mode, rome_today  # noqa: E402
@@ -120,9 +120,11 @@ def main() -> None:
     parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
     args = parser.parse_args()
+    if net.prefer_ipv4():
+        print("Network: preferring IPv4", file=sys.stderr, flush=True)
     agent = f"AI agent on ({agent_adapter.model_name()})" if agent_mode() == "llm" else "rule-based planner"
     print(f"High Stakes on http://{args.host}:{args.port}  "
-          f"({agent}, demo weather: {'on' if demo_mode() else 'off'})")
+          f"({agent}, demo weather: {'on' if demo_mode() else 'off'})", file=sys.stderr, flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
