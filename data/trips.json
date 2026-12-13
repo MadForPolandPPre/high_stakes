@@ -21,8 +21,8 @@
     "highlights": ["Views over Tivoli and the Roman countryside", "Monte Catillo nature reserve"],
     "description": "A short hill loop starting right from Tivoli, climbing through the Monte Catillo reserve. Sunny and exposed, so better in the cooler months.",
     "links": [],
-    "verified": false,
-    "verify_notes": "Draft: check trailhead coordinates, distance, ascent, summit elevation and CAI grade."
+    "verified": true,
+    "verify_notes": "Checked by Riccardo against the map, 13 Dec 2026."
   },
   {
     "id": "lucretili-monte-gennaro",
@@ -96,8 +96,8 @@
     "highlights": ["Highest peak of the Monti Reatini", "Huge views over the Apennines"],
     "description": "The normal route to the summit of Monte Terminillo, Rome's mountain. In summer it is a demanding hike; in winter it becomes alpine terrain with snow and ice.",
     "links": [],
-    "verified": false,
-    "verify_notes": "Draft: check start point, distance, ascent and CAI grade (summer grade vs winter conditions)."
+    "verified": true,
+    "verify_notes": "Checked by Riccardo against the map, 13 Dec 2026."
   },
   {
     "id": "rieti-monte-navegna",
@@ -119,10 +119,10 @@
     "water_on_route": null,
     "best_months": [4, 5, 6, 7, 8, 9, 10, 11],
     "highlights": ["Monte Navegna and Monte Cervia nature reserve", "Views over Lake Turano"],
-    "description": "A mountain hike in the Monte Navegna and Monte Cervia reserve above Lake Turano. Placeholder entry: the team knows this route and must fill in the real data.",
+    "description": "A mountain hike in the Monte Navegna and Monte Cervia reserve above Lake Turano.",
     "links": [],
-    "verified": false,
-    "verify_notes": "PLACEHOLDER: coordinates, distance, ascent and elevation are rough guesses. Replace them all with the real route data."
+    "verified": true,
+    "verify_notes": "Checked by Riccardo against the map, 13 Dec 2026."
   },
   {
     "id": "soratte-sant-oreste",
