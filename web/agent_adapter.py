@@ -1,22 +1,288 @@
-"""Placeholder for the LLM agent (Gemini 4 Argon).
+"""The AI agent: Gemini reads the person's own words and plans with High Stakes' tools.
 
-Implement `plan_with_llm` so that it:
-  1. connects to the High Stakes MCP server
-     (python mcp_server/server.py --http --port 8000  ->  http://127.0.0.1:8000/mcp),
-  2. sends the PlanRequest as JSON with the system prompt from AGENT_SYSTEM_PROMPT.md,
-  3. lets the model call find_trips / assess_trip / get_gear_list,
-  4. returns PlanResponse.model_validate_json(model_output) with generated_by="llm".
+How it works:
+  1. Gemini gets the request (free text + form fields) and the prompt in web/agent_prompt.md.
+  2. It calls the High Stakes tools (find_trips, get_trip_details, assess_trip), which run here
+     in Python: the same functions the MCP server exposes.
+  3. It answers with a small JSON: which trips it picks and why, in its own words.
+  4. This code builds the final answer from the TOOLS: verdicts, stats, weather and gear lists
+     always come from the rules, never from the model. So the AI can explain, but it can't
+     upgrade a verdict or invent a number.
 
-Until then the web app uses the rule-based planner (web/stub_planner.py).
-If this function raises or takes longer than 45 s, the app falls back to the
-rule-based planner automatically, so a broken agent never breaks the demo.
-Start the web app with AGENT_MODE=llm to use it.
+Switch it on with a Gemini API key (free from Google AI Studio):
+  - put the key in a file called gemini_key.txt in the project folder (start_demo.bat reads it), or
+  - set the environment variable GEMINI_API_KEY.
+Optional: GEMINI_MODEL (default below), e.g. gemini-4-argon on a paid key.
+
+Uses only the standard library (urllib): nothing extra to install.
 """
 
 from __future__ import annotations
 
-from highstakes.contract import PlanRequest, PlanResponse
+import asyncio
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from pydantic import BaseModel, Field, ValidationError
+
+from highstakes import tools
+from highstakes.contract import DISCLAIMER, PlanRequest, PlanResponse, RequestUnderstood
+from web import stub_planner
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+DEFAULT_MODEL = "gemini-3.5-flash"
+MAX_STEPS = 8
+HTTP_TIMEOUT_S = 40
+PROMPT_PATH = Path(__file__).resolve().parent / "agent_prompt.md"
+ROOT = Path(__file__).resolve().parents[1]
+# Notepad on Windows often saves "gemini_key.txt" as "gemini_key.txt.txt": accept both.
+KEY_FILES = [ROOT / "gemini_key.txt", ROOT / "gemini_key.txt.txt"]
+
+
+class AgentError(RuntimeError):
+    """Anything that should make the app fall back to the rule-based planner."""
+
+
+# ---------- what the model must answer ----------
+
+class Pick(BaseModel):
+    trip_id: str
+    why_it_fits: list[str] = Field(default_factory=list)
+    watch_out: list[str] = Field(default_factory=list)
+
+
+class AgentAnswer(BaseModel):
+    summary: str
+    understood: dict = Field(default_factory=dict)
+    assumptions: list[str] = Field(default_factory=list)
+    picks: list[Pick] = Field(default_factory=list)
+    questions_for_user: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+# ---------- tools the model can call ----------
+
+_PROFILE = {
+    "type": "object",
+    "description": "Who is going.",
+    "properties": {
+        "fitness": {"type": "string", "enum": ["low", "medium", "high"]},
+        "experience": {"type": "string", "enum": ["beginner", "intermediate", "experienced", "expert_alpine"]},
+        "equipment": {"type": "array", "items": {"type": "string"},
+                      "description": "Owned gear: hiking_boots, trekking_poles, rain_jacket, warm_layers, "
+                                     "headlamp, microspikes, crampons, ice_axe, helmet"},
+        "transport": {"type": "string", "enum": ["car", "public_transport"]},
+    },
+}
+
+FUNCTION_DECLARATIONS = [
+    {
+        "name": "find_trips",
+        "description": "Find and rank day trips around Rome for a person and a date. Returns up to 5 trips with "
+                       "match_score, verdict (go/caution/not_recommended), reasons, warnings, stats, highlights, "
+                       "weather and daylight. Trips above the person's experience are hidden.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "activity": {"type": "string", "enum": ["hiking", "city"]},
+                "date": {"type": "string", "description": "YYYY-MM-DD"},
+                "profile": _PROFILE,
+                "near": {"type": "string", "description": "Area to search around, e.g. Tivoli. Omit for everywhere."},
+                "start": {"type": "string", "description": "Where they leave from (default Rome)"},
+                "distance_km_min": {"type": "number"},
+                "distance_km_max": {"type": "number"},
+                "max_travel_minutes": {"type": "integer"},
+            },
+            "required": ["activity", "date"],
+        },
+    },
+    {
+        "name": "get_trip_details",
+        "description": "Full record of one trip: description, highlights, difficulty explained, transport notes.",
+        "parameters": {"type": "object", "properties": {"trip_id": {"type": "string"}}, "required": ["trip_id"]},
+    },
+    {
+        "name": "assess_trip",
+        "description": "Verdict for one trip, person and date, with reasons, score breakdown, daylight plan, "
+                       "snow on route and safer alternatives. Call it for every trip you pick.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "trip_id": {"type": "string"},
+                "date": {"type": "string", "description": "YYYY-MM-DD"},
+                "profile": _PROFILE,
+                "start": {"type": "string"},
+            },
+            "required": ["trip_id", "date"],
+        },
+    },
+]
+
+TOOL_FUNCTIONS = {
+    "find_trips": tools.find_trips,
+    "get_trip_details": tools.get_trip_details,
+    "assess_trip": tools.assess_trip,
+}
+
+
+def run_tool(name: str, args: dict) -> dict:
+    func = TOOL_FUNCTIONS.get(name)
+    if func is None:
+        return {"error": f"Unknown tool {name!r}", "hint": f"Use one of {sorted(TOOL_FUNCTIONS)}"}
+    try:
+        return func(**(args or {}))
+    except TypeError as exc:
+        return {"error": f"Bad arguments for {name}: {exc}"}
+    except Exception as exc:  # a tool bug must not crash the conversation
+        return {"error": f"{name} failed: {type(exc).__name__}"}
+
+
+# ---------- talking to Gemini ----------
+
+def api_key() -> str | None:
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    for path in KEY_FILES:
+        if not key and path.exists():
+            key = path.read_text(encoding="utf-8-sig").strip()
+    return key or None
+
+
+def model_name() -> str:
+    return os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def _http_post(url: str, payload: dict, key: str) -> dict:
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            message = json.loads(exc.read().decode("utf-8")).get("error", {}).get("message", "")
+        except Exception:
+            message = ""
+        raise AgentError(f"Gemini answered HTTP {exc.code}: {message[:200]}") from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise AgentError(f"Couldn't reach Gemini ({type(exc).__name__})") from exc
+
+
+def _parse_answer(text: str) -> AgentAnswer:
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("no JSON object in the answer")
+    return AgentAnswer.model_validate(json.loads(cleaned[start:end + 1]))
+
+
+def converse(req: PlanRequest, key: str, post=_http_post) -> AgentAnswer:
+    """Run the tool-calling loop until Gemini returns its JSON answer."""
+    url = GEMINI_URL.format(model=model_name())
+    request_json = req.model_dump(mode="json")
+    contents = [{"role": "user", "parts": [{"text": "Plan this request:\n" + json.dumps(request_json, ensure_ascii=False)}]}]
+    base = {
+        "systemInstruction": {"parts": [{"text": PROMPT_PATH.read_text(encoding="utf-8")}]},
+        "tools": [{"functionDeclarations": FUNCTION_DECLARATIONS}],
+    }
+    retried = False
+    for _ in range(MAX_STEPS):
+        data = post(url, {**base, "contents": contents}, key)
+        candidates = data.get("candidates") or []
+        if not candidates:
+            reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")
+            raise AgentError(f"Gemini gave no answer ({reason})")
+        content = candidates[0].get("content") or {}
+        parts = content.get("parts") or []
+        # Keep the model's turn exactly as received: Gemini 3/4 need their thought signatures back.
+        contents.append({"role": "model", **{k: v for k, v in content.items() if k != "role"}})
+
+        calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        if calls:
+            contents.append({"role": "user", "parts": [
+                {"functionResponse": {"name": c.get("name", ""), "response": {"result": run_tool(c.get("name", ""), c.get("args") or {})}}}
+                for c in calls
+            ]})
+            continue
+
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        try:
+            return _parse_answer(text)
+        except (ValueError, ValidationError) as exc:
+            if retried:
+                raise AgentError(f"Gemini's answer wasn't valid JSON twice ({exc})") from exc
+            retried = True
+            contents.append({"role": "user", "parts": [{"text":
+                f"That wasn't the JSON object I need ({str(exc)[:200]}). Reply with only the JSON object."}]})
+    raise AgentError(f"Gemini didn't finish within {MAX_STEPS} steps")
+
+
+# ---------- turning the model's picks into the final answer ----------
+
+def _understood(req: PlanRequest, und: dict) -> PlanRequest:
+    """The request as the model understood it, falling back to the form for anything invalid."""
+    merged = req.model_dump()
+    for field in ("activity", "near", "date", "distance_km_min", "distance_km_max", "fitness",
+                  "experience", "equipment", "transport", "start", "max_travel_minutes"):
+        if field in und and und[field] not in (None, ""):
+            candidate = {**merged, field: und[field]}
+            try:
+                PlanRequest.model_validate(candidate)
+                merged = candidate
+            except ValidationError:
+                pass
+    if tools._parse_date(merged["date"]) is None:
+        merged["date"] = req.date
+    return PlanRequest.model_validate(merged)
+
+
+def build_response(req: PlanRequest, ans: AgentAnswer) -> PlanResponse:
+    plan_req = _understood(req, ans.understood)
+    profile = {"fitness": plan_req.fitness, "experience": plan_req.experience,
+               "equipment": plan_req.equipment, "transport": plan_req.transport}
+    notes = list(ans.notes)
+    options = []
+    for pick in ans.picks:
+        if len(options) == 3:
+            break
+        trip = stub_planner._option_from_assessment(pick.trip_id, plan_req, profile)
+        if trip is None:
+            notes.append(f"The AI suggested an unknown trip ({pick.trip_id}); it was left out.")
+            continue
+        option = stub_planner._option(trip, plan_req, profile)  # facts, verdict, weather, gear: from the tools
+        why = [w for w in pick.why_it_fits if w.strip()][:5] or option.why_it_fits
+        watch = stub_planner._dedupe(trip["verdict_reasons"] + [w for w in pick.watch_out if w.strip()])
+        options.append(option.model_copy(update={"why_it_fits": why, "watch_out": watch}))
+
+    understood = RequestUnderstood(
+        activity=plan_req.activity, start=plan_req.start or "Rome", area=plan_req.near, date=plan_req.date,
+        distance_km_min=plan_req.distance_km_min, distance_km_max=plan_req.distance_km_max,
+        fitness=plan_req.fitness, experience=plan_req.experience, equipment=plan_req.equipment,
+        transport=plan_req.transport,
+    )
+    return PlanResponse(
+        summary=ans.summary.strip() or "Here are the trips I found.",
+        request_understood=understood,
+        assumptions=ans.assumptions[:5],
+        options=options,
+        notes=notes,
+        questions_for_user=ans.questions_for_user[:2],
+        disclaimer=DISCLAIMER,
+        generated_by="llm",
+    )
+
+
+def plan_sync(req: PlanRequest, post=_http_post) -> PlanResponse:
+    key = api_key()
+    if not key:
+        raise AgentError("No Gemini API key: add gemini_key.txt or set GEMINI_API_KEY")
+    return build_response(req, converse(req, key, post))
 
 
 async def plan_with_llm(req: PlanRequest) -> PlanResponse:
-    raise NotImplementedError("The AI agent isn't connected yet")
+    return await asyncio.to_thread(plan_sync, req)

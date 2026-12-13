@@ -6,3 +6,5 @@ venv/
 .env
 cache/
 .DS_Store
+gemini_key.txt
+gemini_key.txt.txt

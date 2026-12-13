@@ -3,7 +3,8 @@
 Run it:
     python web/app.py                 # http://127.0.0.1:8080
     DEMO_MODE=1 python web/app.py     # recorded weather, works offline
-    AGENT_MODE=llm python web/app.py  # use the AI agent (falls back to rules if it fails)
+    With a Gemini key (gemini_key.txt or GEMINI_API_KEY) the AI agent reads free text;
+    without one, answers come from the rule-based planner. AGENT_MODE=stub forces the rules.
 
 Built on Starlette, which already comes with the MCP SDK: nothing extra to install.
 """
@@ -34,7 +35,7 @@ from highstakes.weather import demo_mode, rome_today  # noqa: E402
 from web import agent_adapter, stub_planner  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
-AGENT_TIMEOUT_S = 45
+AGENT_TIMEOUT_S = 60
 
 EQUIPMENT_LABELS = {
     "hiking_boots": "Hiking boots", "trekking_poles": "Trekking poles", "rain_jacket": "Rain jacket",
@@ -44,7 +45,11 @@ EQUIPMENT_LABELS = {
 
 
 def agent_mode() -> str:
-    return os.environ.get("AGENT_MODE", "stub").strip().lower()
+    """'llm' when a Gemini key is available (unless AGENT_MODE=stub), else 'stub'."""
+    forced = os.environ.get("AGENT_MODE", "").strip().lower()
+    if forced in ("stub", "llm"):
+        return forced
+    return "llm" if agent_adapter.api_key() else "stub"
 
 
 async def make_plan(req: PlanRequest) -> PlanResponse:
@@ -53,7 +58,12 @@ async def make_plan(req: PlanRequest) -> PlanResponse:
             resp = await asyncio.wait_for(agent_adapter.plan_with_llm(req), timeout=AGENT_TIMEOUT_S)
             return PlanResponse.model_validate(resp)
         except Exception as exc:  # timeout, not implemented, bad JSON, network...
-            reason = "it took too long" if isinstance(exc, asyncio.TimeoutError) else type(exc).__name__
+            if isinstance(exc, asyncio.TimeoutError):
+                reason = "it took too long"
+            elif isinstance(exc, agent_adapter.AgentError):
+                reason = str(exc)
+            else:
+                reason = type(exc).__name__
             fallback = await run_in_threadpool(stub_planner.plan, req)
             fallback.notes.insert(0, f"The AI agent didn't answer ({reason}), so this answer "
                                      "comes from the rule-based planner.")
@@ -109,8 +119,9 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
+    agent = f"AI agent on ({agent_adapter.model_name()})" if agent_mode() == "llm" else "rule-based planner"
     print(f"High Stakes on http://{args.host}:{args.port}  "
-          f"(agent: {agent_mode()}, demo weather: {'on' if demo_mode() else 'off'})")
+          f"({agent}, demo weather: {'on' if demo_mode() else 'off'})")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

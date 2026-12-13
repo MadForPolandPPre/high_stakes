@@ -346,3 +346,14 @@ Include these sections:
   missing, and the snow and daylight rules need them). They appear in `find_trips.osm_routes` and in notes.
   Everything fails safe; demo mode never calls the network.
 - 75 tests (OpenStreetMap ones mock the network).
+
+**AI agent: done (13 Dec).**
+- `web/agent_adapter.py` talks to Gemini over REST (stdlib only): the tools run in-process (same functions as
+  the MCP server), thought signatures are sent back as received, max 8 steps, one retry for bad JSON.
+- The model answers a slim JSON (`summary`, `understood`, `picks` with `why_it_fits` / `watch_out`, ...).
+  Options are rebuilt from `assess_trip` + `get_gear_list`, so verdicts and facts always come from the rules;
+  the tools' verdict reasons are always prepended to `watch_out`.
+- Turned on automatically by a key in `gemini_key.txt` (or `.txt.txt` from Notepad) or `GEMINI_API_KEY`.
+  Model: `GEMINI_MODEL`, default `gemini-3.5-flash`. Backend timeout raised to 60 s.
+- Prompt in `web/agent_prompt.md`. `find_trips` results now carry `highlights` so the model can match wishes.
+- Tests simulate Gemini and ignore any real key on the machine.

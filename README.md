@@ -134,10 +134,27 @@ and double backslashes.
 
 Then ask: *"Find me an easy hike near Tivoli for tomorrow, under 10 km."*
 
-The web form can also use an LLM agent: start it with `AGENT_MODE=llm` and implement
-`web/agent_adapter.py`. The system prompt is in [AGENT_SYSTEM_PROMPT.md](AGENT_SYSTEM_PROMPT.md) and the
-response format in `plan_response.schema.json`. If the agent fails or takes more than 45 s, the form
-falls back to the rule-based planner.
+### The AI agent (Gemini): describe your day in your own words
+
+With a Gemini API key, the form gets a **Describe your day** box: *"an easy hike with great views to take
+my girlfriend on Saturday"*. Gemini works out what that means (easy, short, views, which day), calls the
+High Stakes tools, picks up to 3 trips and explains them in plain words.
+
+1. Get a free key at [Google AI Studio](https://aistudio.google.com/) (*Get API key*).
+2. Save it in a file called `gemini_key.txt` in the project folder (it's git-ignored), or set
+   `GEMINI_API_KEY`.
+3. Start the app as usual. It switches to the AI agent by itself (`AGENT_MODE=stub` forces the rules).
+
+The default model is `gemini-3.5-flash`. Set `GEMINI_MODEL=gemini-4-argon` if your key is on a paid tier.
+
+The AI only chooses and explains. Verdicts, numbers, weather and gear lists are rebuilt from the tools
+in `web/agent_adapter.py`, so the model can't upgrade a verdict or invent a distance, and the official
+safety reasons are always shown. If Gemini is slow (over 60 s), down or the key is wrong, the form falls
+back to the rule-based planner and says why. The agent's instructions are plain text in
+`web/agent_prompt.md`, so the team can tune its tone without touching code.
+
+For other agents, the full system prompt is in [AGENT_SYSTEM_PROMPT.md](AGENT_SYSTEM_PROMPT.md) and the
+response format in `plan_response.schema.json`.
 
 ### Reliable in a live demo
 
@@ -147,7 +164,8 @@ falls back to the rule-based planner.
 - Weather is cached. If the service is down, High Stakes uses the last forecast or says there isn't one.
   It pauses network calls for a minute after a failure, so answers stay fast.
 - Sunrise and sunset are computed offline, so the daylight check never needs the network.
-- 75 automated tests, including the golden scenarios above and an end-to-end MCP test over stdio:
+- 84 automated tests, including the golden scenarios above, a simulated Gemini conversation and an
+  end-to-end MCP test over stdio:
   `python -m pytest -q`.
 
 ## Path to adoption
@@ -184,10 +202,10 @@ falls back to the rule-based planner.
 highstakes/        core logic: models, contract, trips, places, weather, sun, scoring, gear, osm, tools
 mcp_server/        the MCP server (5 tools, thin wrappers over highstakes/tools.py)
 web/               web form (Starlette): app.py, stub_planner.py (rules, no AI),
-                   agent_adapter.py (LLM agent hook), static/ (HTML, CSS, JS)
+                   agent_adapter.py + agent_prompt.md (Gemini agent), static/ (HTML, CSS, JS)
 data/              trips.json, places.json, gear_rules.json, VERIFY.md
 fixtures/weather/  recorded or synthetic Open-Meteo responses (demo mode, tests)
 scripts/           record_fixtures.py, make_synthetic_fixtures.py
-tests/             75 tests: data, scoring, weather, gear, OpenStreetMap, web, golden scenarios, MCP over stdio
+tests/             84 tests: data, scoring, weather, gear, OpenStreetMap, web, AI agent, golden scenarios, MCP
 BUILD_PROMPT.md    the build plan and progress log
 ```
