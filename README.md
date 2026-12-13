@@ -10,6 +10,9 @@ honest verdict (**go / caution / not recommended**) and a gear list made for you
 
 Built for lablab.ai's AGENT STACK 48 hackathon, *Tools & Toolkits for AI Agents* track.
 
+- **Live demo:** https://high-stakes-9y4c.onrender.com (no login; the free server may take up to a minute to wake)
+- **Team Vibe_Clauders:** Riccardo Sordi, Batkhuslen Bat-Erdene
+
 ---
 
 ## The problem
@@ -197,7 +200,8 @@ response format in `plan_response.schema.json`.
 
 ## Limitations
 
-- The curated data covers Rome and Lazio: 25 trips drafted by AI that the team is verifying.
+- The curated data covers Rome and Lazio: 26 trips drafted by AI; 4 are verified on the ground so far
+  (Monte Catillo, Terminillo, and both Monte Navegna routes).
   Unverified trips can never be better than *caution*.
 - Walking times use a standard formula ((km / 4 + climb / 500) × a fitness factor), so they're estimates.
 - Snow and wind come from a weather model at the summit's elevation. It's not an avalanche bulletin
