@@ -231,6 +231,14 @@ textarea { resize: vertical; }
 .facts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); padding: 0; list-style: none; }
 .facts li { padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 0.92rem; }
 .facts li.unverified { border-color: var(--caution); color: var(--caution); font-weight: 600; }
+.facts li.checked { color: var(--ink-2); }
+.day-plan { margin: 0 0 var(--s4); }
+.day-plan summary { cursor: pointer; font-weight: 600; }
+.day-plan ol { margin: var(--s2) 0 0; padding-left: 1.4rem; }
+.day-plan li { margin-bottom: var(--s2); }
+.day-plan li small { display: block; color: var(--ink-2); }
+.day-plan li.v-caution .day-verdict { color: var(--caution); font-weight: 600; }
+.day-plan li.v-not_recommended .day-verdict { color: var(--no); font-weight: 600; }
 .weather { margin: 0 0 var(--s4); }
 
 .reasons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5); }

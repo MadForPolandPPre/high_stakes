@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from highstakes.sun import sun_times  # noqa: E402
-from highstakes.trips import load_trips  # noqa: E402
+from highstakes.trips import load_trips, weather_points  # noqa: E402
 from highstakes.weather import FIXTURE_DIR, location_key  # noqa: E402
 
 START, END = date(2026, 12, 9), date(2026, 12, 28)
@@ -55,15 +55,27 @@ def day_values(d: date, elev: float) -> dict:
     }
 
 
-def build(trip) -> dict:
+def points() -> list[tuple[str, float, float, float]]:
+    """(trip_id, lat, lon, elevation) for every weather point: one per trip, one per day for treks."""
+    out, seen = [], set()
+    for trip in load_trips():
+        for lat, lon, elev in weather_points(trip):
+            key = location_key(lat, lon, elev)
+            if key not in seen:
+                seen.add(key)
+                out.append((trip.id, lat, lon, elev))
+    return out
+
+
+def build(trip_id: str, lat: float, lon: float, elev: float) -> dict:
     days = [START + timedelta(n) for n in range((END - START).days + 1)]
     daily = {k: [] for k in ["time", "weather_code", "temperature_2m_max", "temperature_2m_min",
                              "precipitation_sum", "precipitation_probability_max", "snowfall_sum",
                              "wind_gusts_10m_max", "sunrise", "sunset"]}
     hourly = {"time": [], "freezing_level_height": [], "snow_depth": []}
     for d in days:
-        v = day_values(d, trip.max_elevation_m)
-        rise, sset = sun_times(d, trip.lat, trip.lon)
+        v = day_values(d, elev)
+        rise, sset = sun_times(d, lat, lon)
         daily["time"].append(d.isoformat())
         daily["weather_code"].append(v["code"])
         daily["temperature_2m_max"].append(v["tmax"])
@@ -81,8 +93,8 @@ def build(trip) -> dict:
     return {
         "_synthetic": True,
         "_note": "INVENTED weather for tests/offline demo. Replace with scripts/record_fixtures.py.",
-        "_trip_id": trip.id,
-        "latitude": trip.lat, "longitude": trip.lon, "elevation": trip.max_elevation_m,
+        "_trip_id": trip_id,
+        "latitude": lat, "longitude": lon, "elevation": elev,
         "timezone": "Europe/Rome",
         "daily_units": {"temperature_2m_max": "°C", "precipitation_sum": "mm", "snowfall_sum": "cm",
                         "wind_gusts_10m_max": "km/h", "precipitation_probability_max": "%"},
@@ -94,18 +106,19 @@ def build(trip) -> dict:
 
 def main() -> None:
     FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
-    wanted = {f"{location_key(t.lat, t.lon, t.max_elevation_m)}.json" for t in load_trips()}
+    pts = points()
+    wanted = {f"{location_key(lat, lon, elev)}.json" for _, lat, lon, elev in pts}
     for old in FIXTURE_DIR.glob("*.json"):  # drop synthetic files for coordinates that changed
         if old.name not in wanted and json.loads(old.read_text(encoding="utf-8")).get("_synthetic"):
             old.unlink()
             print(f"removed {old.name} (no trip uses it any more)")
-    for trip in load_trips():
-        path = FIXTURE_DIR / f"{location_key(trip.lat, trip.lon, trip.max_elevation_m)}.json"
+    for trip_id, lat, lon, elev in pts:
+        path = FIXTURE_DIR / f"{location_key(lat, lon, elev)}.json"
         if path.exists() and not json.loads(path.read_text(encoding="utf-8")).get("_synthetic"):
-            print(f"skip   {trip.id} (real recording present)")
+            print(f"skip   {trip_id} (real recording present)")
             continue
-        path.write_text(json.dumps(build(trip)), encoding="utf-8")
-        print(f"wrote  {trip.id}")
+        path.write_text(json.dumps(build(trip_id, lat, lon, elev)), encoding="utf-8")
+        print(f"wrote  {trip_id} ({lat:.3f}, {lon:.3f}, {elev:.0f} m)")
 
 
 if __name__ == "__main__":

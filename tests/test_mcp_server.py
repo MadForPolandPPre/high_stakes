@@ -26,7 +26,7 @@ def test_server_lists_tools_and_answers_over_stdio():
     names, result = anyio.run(_call, "find_trips",
                               {"activity": "hiking", "date": "2026-12-13", "near": "Tivoli",
                                "distance_km_max": 10, "profile": {"experience": "beginner"}})
-    assert set(names) == {"find_trips", "get_trip_details", "get_weather", "assess_trip", "get_gear_list"}
+    assert set(names) == {"find_trips", "list_trips", "get_trip_details", "get_weather", "assess_trip", "get_gear_list"}
     assert not result.is_error
     assert result.structured_content["trips"][0]["trip_id"] == "tivoli-monte-catillo"
 

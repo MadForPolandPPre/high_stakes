@@ -33,7 +33,7 @@
 
       <div class="pair">
         <label class="field">Where?
-          <input name="near" list="places" placeholder="e.g. Tivoli" autocomplete="off">
+          <input name="near" list="places" placeholder="e.g. Tivoli, Dolomites, Sicily" autocomplete="off">
           <datalist id="places"></datalist>
         </label>
         <label class="field">When?
@@ -41,9 +41,19 @@
         </label>
       </div>
 
-      <label class="field">Leaving from
-        <input name="start" value="Rome" autocomplete="off" list="places">
-      </label>
+      <div class="pair">
+        <label class="field">Leaving from
+          <input name="start" value="Rome" autocomplete="off" list="places">
+        </label>
+        <label class="field hike-only">How many days?
+          <select name="days">
+            <option value="1-1">A day hike</option>
+            <option value="2-3">2–3 days, hut to hut</option>
+            <option value="4-7">4–7 days, hut to hut</option>
+            <option value="8-30">More than a week</option>
+          </select>
+        </label>
+      </div>
 
       <fieldset class="field">
         <legend id="distance-legend">Hiking distance, in km</legend>
@@ -87,6 +97,8 @@
           <option value="60">1 hour</option>
           <option value="90">1 hour 30</option>
           <option value="120">2 hours</option>
+          <option value="180">3 hours</option>
+          <option value="300">5 hours</option>
         </select>
       </label>
 
@@ -106,6 +118,7 @@
           <button type="button" class="example sign-frame frame-right" data-example="tivoli"><span class="sign sign-right">Easy hike near Tivoli</span></button>
           <button type="button" class="example sign-frame frame-left" data-example="terminillo"><span class="sign sign-left">Terminillo, first time in snow</span></button>
           <button type="button" class="example sign-frame frame-right" data-example="city"><span class="sign sign-right">City trip by train</span></button>
+          <button type="button" class="example sign-frame frame-left" data-example="dolomites"><span class="sign sign-left">Hut to hut in the Dolomites</span></button>
           <span class="pole" aria-hidden="true"></span>
         </div>
       </div>
@@ -131,6 +144,10 @@
         <p class="verdict-line"><span class="verdict"></span><span class="score"></span></p>
         <ul class="facts"></ul>
         <p class="weather"></p>
+        <details class="day-plan" hidden>
+          <summary>Day by day</summary>
+          <ol></ol>
+        </details>
         <div class="reasons">
           <div class="why"><h4>Why it fits</h4><ul></ul></div>
           <div class="watch"><h4>Watch out</h4><ul></ul></div>

@@ -27,6 +27,7 @@ def load_rules() -> tuple[dict, ...]:
 def build_context(trip: Trip, on_date: Date, a: Assessment) -> dict:
     w = a.weather if (a.weather is not None and a.weather.available) else None
     hot = w is not None and w.temp_max_c is not None and w.temp_max_c >= 26
+    # Treks: water for the longest day (refill at huts and springs).
     water = max(0.5, math.ceil(0.5 * a.est_hours * (1.5 if hot else 1.0) * 2) / 2)
     return {
         "activity": trip.activity,
@@ -42,6 +43,8 @@ def build_context(trip: Trip, on_date: Date, a: Assessment) -> dict:
         "exposed_or_steep": trip.exposed_or_steep,
         "outdoor_share": trip.outdoor_share,
         "no_forecast": w is None,
+        "days": trip.days,
+        "relies_on_huts": trip.relies_on_huts,
         # values used inside item texts
         "water_l": f"{water:g}",
         "hours": f"{a.est_hours:g}",
@@ -72,6 +75,8 @@ def rule_matches(when: dict, ctx: dict) -> bool:
         "exposed_or_steep": lambda v: ctx["exposed_or_steep"] is v,
         "outdoor_share_above": lambda v: ctx["outdoor_share"] >= v,
         "no_forecast": lambda v: ctx["no_forecast"] is v,
+        "days_above": lambda v: ctx["days"] > v,
+        "relies_on_huts": lambda v: ctx["relies_on_huts"] is v,
     }
     for key, value in when.items():
         if key not in checks:

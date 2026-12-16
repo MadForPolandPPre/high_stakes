@@ -82,7 +82,7 @@ high_stakes/
   README.md
 ```
 
-## MCP tools (exactly 5)
+## MCP tools (6: the original 5, plus list_trips added with the Italy-wide catalogue)
 Rules for every tool:
 - Write the docstring for an AI agent: say when to use the tool and what it returns.
 - Use typed parameters and return JSON-serialisable output.
@@ -374,3 +374,23 @@ Include these sections:
   (`responseMimeType: application/json`). The app then assesses each pick with the rules and weather, as before,
   and puts not_recommended picks last. `AGENT_STYLE=tools` keeps the tool-calling loop. Model order: GEMINI_MODEL if
   set, else the newest stable Flash; two full models, then a lite one (faster, often less busy). 30 s per request.
+
+**Italy-wide catalogue (16 Dec).**
+- 100 well-known hikes in all 20 regions added to `data/trips.json` (126 trips in all), up to grade EE, no via
+  ferrata or glaciers. Each was checked against published pages: new `check_status` field (`verified` /
+  `source_checked` / `draft`), `sources` (links) and `verify_notes` (which number came from where, which are
+  estimates). Source-checked trips can reach *go*, with a reason saying they were not walked by the team.
+- New trip fields: `region`, `zone` (Alps / North / Centre / South / Islands), `island`, and for treks `days`,
+  `stages` (one per day, with the day's end point for its forecast) and `relies_on_huts`.
+- 6 multi-day treks (Giro del Monviso, Sentiero del Viandante, Alta Via 1 north, Via degli Dei, Cammino dei
+  Briganti, Meraner Höhenweg). Judged one day at a time with that day's weather and a heavier pack; the trek
+  gets its worst day's verdict, reasons are prefixed "Day N:", and a hut trek outside hut season is
+  not recommended. `find_trips` returns day trips by default; `min_days`/`max_days` select treks.
+- Travel from anywhere: rough car estimate from straight-line distance (x1.3 for roads), + 45 min for the
+  Strait of Messina, "needs a ferry" for Sardinia and small islands. Over 180 min (or a ferry) means sleeping
+  near the start: the daylight plan then starts walking at 08:30.
+- Filters: `region` (Italian or English names), zones, and area names found in trip areas ("Dolomites").
+  New MCP tool `list_trips` (catalogue by region/zone/area, no weather calls). 71 Italian cities and
+  hiking towns added to `places.json`.
+- Fixture scripts now cover every weather point (one per trek day). Web form: "How many days?" select,
+  check badge, region, day-by-day plan; new example "Hut to hut in the Dolomites". 114 tests.

@@ -4,6 +4,9 @@ Every number comes with a reason string the UI and the agent can show.
 Score (0-100): distance 25, effort 25, weather 30, travel 10, daylight 10.
 The verdict is the worst result among the safety checks; the LLM may explain
 it but must never upgrade it.
+
+Multi-day treks are judged day by day (each stage with that day's weather at its
+own highest point), then combined: the trek's verdict is its worst day.
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date as Date, datetime, timedelta
 
-from highstakes.models import Profile, Trip, Verdict
+from highstakes.models import Profile, Stage, Trip, Verdict
 from highstakes.weather import WeatherDay
 
 FITNESS_FACTOR = {"low": 1.3, "medium": 1.0, "high": 0.85}
@@ -49,6 +52,10 @@ WINTER_SNOW_ELEVATION_M = 1500
 WINTER_TECH_GEAR = ("crampons", "ice_axe", "helmet")
 LEAVE_AT = "08:00"
 DEFAULT_TRAVEL_MIN = 60
+# Drives longer than this are assumed to happen the day before (you sleep near the start).
+OVERNIGHT_DRIVE_MIN = 180
+START_AFTER_OVERNIGHT = "08:30"
+PACK_FACTOR = 1.1  # carrying a multi-day pack is slower and harder
 
 
 @dataclass
@@ -77,16 +84,19 @@ class Assessment:
     daylight: dict = field(default_factory=dict)
     weather: WeatherDay | None = None
     missing_winter_gear: list[str] = field(default_factory=list)
+    day_plans: list[dict] = field(default_factory=list)  # treks only: one entry per day
+    overnight_before: bool = False
 
 
 # ---------- building blocks ----------
 
-def estimate_hours(trip: Trip, fitness: str) -> float:
-    """Hiking: (km / 4 + ascent / 500) x fitness factor. City: visit_hours."""
-    if trip.activity == "city" and trip.visit_hours:
+def estimate_hours(trip: Trip | Stage, fitness: str, pack: bool = False) -> float:
+    """Hiking: (km / 4 + ascent / 500) x fitness factor (x1.1 with a multi-day pack).
+    City: visit_hours."""
+    if getattr(trip, "activity", "hiking") == "city" and getattr(trip, "visit_hours", None):
         return float(trip.visit_hours)
     hours = (trip.distance_km / 4 + trip.ascent_m / 500) * FITNESS_FACTOR[fitness]
-    return round(hours, 1)
+    return round(hours * (PACK_FACTOR if pack else 1.0), 1)
 
 
 def effort_km(trip: Trip) -> float:
@@ -100,8 +110,10 @@ def grade_allowed(trip: Trip, experience: str) -> tuple[bool, str]:
         return True, ""
     if trip.difficulty not in ALLOWED_GRADES[experience]:
         return False, f"Grade {GRADE_NAMES[trip.difficulty]} is above {experience.replace('_', ' ')} level"
-    if experience == "beginner" and trip.difficulty == "E" and trip.ascent_m > BEGINNER_E_MAX_ASCENT_M:
-        return False, (f"{trip.ascent_m:.0f} m of climbing on an E trail is a lot for a beginner "
+    ascent = trip.hardest_day_ascent_m
+    if experience == "beginner" and trip.difficulty == "E" and ascent > BEGINNER_E_MAX_ASCENT_M:
+        per_day = " in a day" if trip.multi_day else ""
+        return False, (f"{ascent:.0f} m of climbing{per_day} on an E trail is a lot for a beginner "
                        f"(limit {BEGINNER_E_MAX_ASCENT_M} m)")
     return True, ""
 
@@ -136,13 +148,18 @@ def snow_on_route(trip: Trip, weather: WeatherDay | None, on_date: Date) -> tupl
 
 
 def daylight_plan(trip: Trip, on_date: Date, est_hours: float, travel_minutes: int | None,
-                  sunset: str | None) -> dict:
-    """When you'd be back vs sunset, assuming you leave the start at 08:00."""
+                  sunset: str | None, overnight_before: bool = False) -> dict:
+    """When you'd be back vs sunset, assuming you leave the start at 08:00
+    (or start walking at 08:30 after sleeping nearby, when the drive is long)."""
     if not sunset:
         return {"available": False}
     leave = datetime.combine(on_date, datetime.strptime(LEAVE_AT, "%H:%M").time())
-    travel = travel_minutes if travel_minutes is not None else DEFAULT_TRAVEL_MIN
-    arrive = leave + timedelta(minutes=travel)
+    if overnight_before:
+        arrive = datetime.combine(on_date, datetime.strptime(START_AFTER_OVERNIGHT, "%H:%M").time())
+        travel = None
+    else:
+        travel = travel_minutes if travel_minutes is not None else DEFAULT_TRAVEL_MIN
+        arrive = leave + timedelta(minutes=travel)
     back = arrive + timedelta(hours=est_hours)
     sunset_dt = datetime.combine(on_date, datetime.strptime(sunset, "%H:%M").time())
     margin_h = round((sunset_dt - back).total_seconds() / 3600, 1)
@@ -155,7 +172,8 @@ def daylight_plan(trip: Trip, on_date: Date, est_hours: float, travel_minutes: i
         "sunset": sunset,
         "margin_h": margin_h,
         "latest_sensible_start": latest.strftime("%H:%M"),
-        "travel_assumed": travel_minutes is None,
+        "travel_assumed": travel_minutes is None and not overnight_before,
+        "overnight_before": overnight_before,
     }
 
 
@@ -174,11 +192,12 @@ def score_distance(trip: Trip, lo: float | None, hi: float | None) -> Component:
     return Component("distance", points, w, f"{km}, a bit {side} than your {lo:g}–{hi:g} km range")
 
 
-def score_effort(trip: Trip, profile: Profile) -> Component:
+def score_effort(trip: Trip, profile: Profile, pack: bool = False) -> Component:
     w = WEIGHTS["effort"]
     comfort = COMFORT_EFFORT_KM[profile.fitness]
-    effort = effort_km(trip)
-    what = (f"{trip.distance_km:g} km + {trip.ascent_m:.0f} m of climbing "
+    effort = round(effort_km(trip) * (PACK_FACTOR if pack else 1.0), 1)
+    with_pack = " with a multi-day pack" if pack else ""
+    what = (f"{trip.distance_km:g} km + {trip.ascent_m:.0f} m of climbing{with_pack} "
             f"(about {effort:g} flat-km of effort)")
     if effort <= comfort:
         points = float(w)
@@ -192,11 +211,12 @@ def score_effort(trip: Trip, profile: Profile) -> Component:
     return Component("effort", points, w, reason)
 
 
-def score_travel(minutes: int | None, mode: str, start: str) -> Component:
+def score_travel(minutes: int | None, mode: str, start: str, note: str = "") -> Component:
     w = WEIGHTS["travel"]
     how = "by car" if mode == "car" else "by public transport"
+    extra = f" ({note})" if note else ""
     if minutes is None:
-        return Component("travel", w / 2, w, f"Travel time {how} from {start} unknown")
+        return Component("travel", w / 2, w, f"Travel time {how} from {start} unknown{extra}")
     if minutes <= 45:
         points = w
     elif minutes <= 90:
@@ -205,7 +225,8 @@ def score_travel(minutes: int | None, mode: str, start: str) -> Component:
         points = 4
     else:
         points = 1
-    return Component("travel", points, w, f"About {minutes} min {how} from {start}")
+    hours = f" (about {minutes / 60:.0f} h)" if minutes >= 120 else ""
+    return Component("travel", points, w, f"About {minutes} min{hours} {how} from {start}{extra}")
 
 
 def score_weather(trip: Trip, weather: WeatherDay | None, snow: bool) -> Component:
@@ -271,11 +292,13 @@ def score_daylight(trip: Trip, plan: dict) -> Component:
     else:
         points = 0
     hint = " (travel time assumed 1 h)" if plan["travel_assumed"] else ""
+    start = (f"start walking at {plan['start_walking_at']} after sleeping nearby"
+             if plan.get("overnight_before") else f"leave at {plan['leave_at']}{hint}")
     if m >= 0:
-        text = (f"Back around {plan['finish_at']} if you leave at {plan['leave_at']}{hint}; "
+        text = (f"Back around {plan['finish_at']} if you {start}; "
                 f"sunset {plan['sunset']}, about {m:g} h of light to spare")
     else:
-        text = (f"You'd finish around {plan['finish_at']}, after sunset ({plan['sunset']}){hint}; "
+        text = (f"You'd finish around {plan['finish_at']}, after sunset ({plan['sunset']}), if you {start}; "
                 f"start walking by {plan['latest_sensible_start']} at the latest")
     return Component("daylight", points, w, text)
 
@@ -295,19 +318,36 @@ def assess(
     travel_minutes: int | None,
     travel_mode: str,
     start: str = "Rome",
-    weather: WeatherDay | None = None,
+    weather: WeatherDay | list[WeatherDay | None] | None = None,
+    travel_note: str = "",
+    overnight_before: bool | None = None,
+    _stage: bool = False,
 ) -> Assessment:
-    """Score one trip for one person on one date. Pure function: weather is passed in."""
-    est = estimate_hours(trip, profile.fitness)
+    """Score one trip for one person on one date. Pure function: weather is passed in.
+
+    For a multi-day trek, `weather` is a list with one entry per day (or None).
+    `overnight_before`: True when the person sleeps near the start (long drive or ferry);
+    by default, any drive over 3 h.
+    """
+    if overnight_before is None:
+        overnight_before = travel_minutes is not None and travel_minutes > OVERNIGHT_DRIVE_MIN
+    if trip.multi_day:
+        weathers = weather if isinstance(weather, list) else [weather] * trip.days
+        return assess_trek(trip, profile, on_date, distance_km_min, distance_km_max, travel_minutes,
+                           travel_mode, start, weathers, travel_note, overnight_before)
+    if isinstance(weather, list):
+        weather = weather[0] if weather else None
+
+    est = estimate_hours(trip, profile.fitness, pack=_stage)
     snow, snow_reason = snow_on_route(trip, weather, on_date)
     sunset = weather.sunset if weather else None
-    plan = daylight_plan(trip, on_date, est, travel_minutes, sunset)
+    plan = daylight_plan(trip, on_date, est, travel_minutes, sunset, overnight_before)
 
     components = [
         score_distance(trip, distance_km_min, distance_km_max),
-        score_effort(trip, profile),
+        score_effort(trip, profile, pack=_stage),
         score_weather(trip, weather, snow),
-        score_travel(travel_minutes, travel_mode, start),
+        score_travel(travel_minutes, travel_mode, start, travel_note),
         score_daylight(trip, plan),
     ]
     match_score = round(sum(c.points for c in components))
@@ -325,7 +365,7 @@ def assess(
             warnings.append(message)
 
     hiking = trip.activity == "hiking"
-    if hiking:
+    if hiking and not _stage:
         reasons.append(f"Difficulty {GRADE_NAMES[trip.difficulty]}")
         reasons.append(f"About {est:g} h of walking for {profile.fitness} fitness (estimate)")
 
@@ -360,7 +400,7 @@ def assess(
                 flag("caution", f"Very hot ({tmax:.0f} °C) and most of this visit is outdoors")
             if prob >= 60 and outdoors:
                 warnings.append(f"Rain is likely ({prob:.0f}%) and most of this visit is outdoors")
-    else:
+    elif not _stage:  # treks report missing forecast days together
         flag("caution", "No weather forecast available yet, so advice is based on the season only")
 
     # Snow and ice
@@ -388,11 +428,10 @@ def assess(
         elif plan["margin_h"] < 1:
             flag("caution", f"Less than 1 h of daylight to spare (sunset {plan['sunset']})")
 
-    if on_date.month not in trip.best_months:
-        flag("caution", f"{MONTHS[on_date.month - 1]} is outside the usual season for this trip")
-
-    if not trip.verified:
-        flag("caution", "Trip data not yet verified, so double-check distance and difficulty before you go")
+    if not _stage:
+        if on_date.month not in trip.best_months:
+            flag("caution", f"{MONTHS[on_date.month - 1]} is outside the usual season for this trip")
+        _data_status(trip, flag, reasons)
 
     return Assessment(
         match_score=max(0, min(100, match_score)),
@@ -407,4 +446,177 @@ def assess(
         daylight=plan,
         weather=weather,
         missing_winter_gear=missing if (hiking and snow and trip.exposed_or_steep) else [],
+        overnight_before=overnight_before,
+    )
+
+
+def _data_status(trip: Trip, flag, reasons: list[str]) -> None:
+    if trip.check_status == "draft":
+        flag("caution", "Trip data not yet verified, so double-check distance and difficulty before you go")
+    elif trip.check_status == "source_checked":
+        reasons.append("Route data checked against a published source (see links); not walked by our team")
+
+
+# ---------- multi-day treks ----------
+
+def stage_as_trip(trip: Trip, stage: Stage) -> Trip:
+    """One day of a trek, shaped like a day hike so the day-hike rules apply to it."""
+    return trip.model_copy(update={
+        "name": f"{trip.name}, day {stage.day}",
+        "distance_km": stage.distance_km, "ascent_m": stage.ascent_m,
+        "max_elevation_m": stage.max_elevation_m,
+        "lat": stage.lat if stage.lat is not None else trip.lat,
+        "lon": stage.lon if stage.lon is not None else trip.lon,
+        "days": 1, "stages": [],
+    })
+
+
+def _day_ranges(days: list[int]) -> str:
+    """[1, 2, 3, 6] -> '1–3, 6'."""
+    out, run = [], []
+    for d in days:
+        if run and d != run[-1] + 1:
+            out.append(run)
+            run = []
+        run.append(d)
+    if run:
+        out.append(run)
+    return ", ".join(f"{r[0]}–{r[-1]}" if len(r) > 1 else f"{r[0]}" for r in out)
+
+
+def _combined_weather(weathers: list[WeatherDay | None]) -> WeatherDay | None:
+    """Worst values over the trek's forecast days (for the gear list and the summary)."""
+    have = [w for w in weathers if w is not None and w.available]
+    first = next((w for w in weathers if w is not None), None)
+    if not have:
+        return first
+    def pick(attr, fn):
+        vals = [getattr(w, attr) for w in have if getattr(w, attr) is not None]
+        return fn(vals) if vals else None
+    wettest = max(have, key=lambda w: (w.thunderstorm, w.precip_prob_pct or 0))
+    return have[0].model_copy(update={
+        "label": f"Worst of {len(have)} forecast days: {wettest.label}" if len(have) > 1 else wettest.label,
+        "weather_code": wettest.weather_code,
+        "temp_min_c": pick("temp_min_c", min), "temp_max_c": pick("temp_max_c", max),
+        "precip_prob_pct": pick("precip_prob_pct", max), "wind_gust_kmh": pick("wind_gust_kmh", max),
+        "elevation_m": pick("elevation_m", max),
+        "sunrise": first.sunrise if first else None, "sunset": first.sunset if first else None,
+    })
+
+
+def assess_trek(trip: Trip, profile: Profile, on_date: Date, lo: float | None, hi: float | None,
+                travel_minutes: int | None, travel_mode: str, start: str,
+                weathers: list[WeatherDay | None], travel_note: str, overnight_before: bool) -> Assessment:
+    days: list[tuple[Stage, Date, Assessment]] = []
+    for stage in trip.stages:
+        d = on_date + timedelta(days=stage.day - 1)
+        w = weathers[stage.day - 1] if stage.day - 1 < len(weathers) else None
+        first = stage.day == 1
+        a = assess(stage_as_trip(trip, stage), profile, d, lo, hi,
+                   travel_minutes if first else 0, travel_mode, start, weather=w,
+                   travel_note=travel_note if first else "",
+                   overnight_before=overnight_before if first else False, _stage=True)
+        days.append((stage, d, a))
+
+    n = len(days)
+
+    def merge(lists: list[list[str]]) -> list[str]:
+        """Messages every day shares are listed once; others are prefixed with their day."""
+        counts: dict[str, int] = {}
+        for msgs in lists:
+            for m in dict.fromkeys(msgs):
+                counts[m] = counts.get(m, 0) + 1
+        out: list[str] = []
+        for (stage, _, _), msgs in zip(days, lists):
+            for m in msgs:
+                line = m if counts[m] == n else f"Day {stage.day}: {m}"
+                if line not in out:
+                    out.append(line)
+        return out
+
+    # Components: travel from day 1; every other component from its worst day.
+    components = []
+    for i, name in enumerate(WEIGHTS):
+        if name == "travel":
+            components.append(days[0][2].components[i])
+            continue
+        stage, _, a = min(days, key=lambda x: x[2].components[i].points)
+        c = a.components[i]
+        components.append(Component(c.name, c.points, c.max_points, f"Hardest day ({stage.day}): {c.reason}"))
+    match_score = round(sum(c.points for c in components))
+
+    verdict: Verdict = "go"
+    for _, _, a in days:
+        verdict = worst(verdict, a.verdict)
+    verdict_reasons = merge([a.verdict_reasons for _, _, a in days])
+    warnings = merge([[w for w in a.warnings if w not in a.verdict_reasons] for _, _, a in days])
+
+    total_h = sum(a.est_hours for _, _, a in days)
+    longest = max(days, key=lambda x: x[2].est_hours)
+    reasons = [
+        f"{trip.days}-day trek: {trip.distance_km:g} km and {trip.ascent_m:.0f} m of climbing in total",
+        f"Longest day: {longest[0].distance_km:g} km, about {longest[2].est_hours:g} h with a pack "
+        f"(about {total_h:g} h of walking over {trip.days} days)",
+        f"Difficulty {GRADE_NAMES[trip.difficulty]}" if trip.activity == "hiking" else "",
+    ]
+    reasons = [r for r in reasons if r] + [c.reason for c in components if c.points >= 0.6 * c.max_points]
+
+    def flag(level: Verdict, message: str) -> None:
+        nonlocal verdict
+        verdict = worst(verdict, level)
+        verdict_reasons.append(message)
+        if message not in warnings:
+            warnings.append(message)
+
+    no_forecast = [s.day for s, _, a in days if a.weather is None or not a.weather.available]
+    if no_forecast:
+        which = "all days" if len(no_forecast) == n else f"day{'s' if len(no_forecast) > 1 else ''} " \
+            + _day_ranges(no_forecast)
+        flag("caution", f"No weather forecast yet for {which}, so advice for those days is based on the season only")
+
+    months = sorted({d.month for _, d, _ in days})
+    off = [m for m in months if m not in trip.best_months]
+    if off:
+        names = " and ".join(MONTHS[m - 1] for m in off)
+        if trip.relies_on_huts:
+            flag("not_recommended", f"The huts on this trek are usually closed in {names}; outside the season "
+                                    "you'd need winter bivouac and navigation skills")
+        else:
+            flag("caution", f"{names} is outside the usual season for this trek")
+    if trip.relies_on_huts:
+        warnings.append("Book the huts (rifugi) in advance: in summer they fill up weeks ahead")
+    _data_status(trip, flag, reasons)
+
+    day_plans = []
+    for stage, d, a in days:
+        w = a.weather
+        day_plans.append({
+            "day": stage.day, "date": d.isoformat(), "name": stage.name,
+            "distance_km": stage.distance_km, "ascent_m": stage.ascent_m,
+            "max_elevation_m": stage.max_elevation_m, "est_hours": a.est_hours,
+            "overnight": stage.overnight, "verdict": a.verdict,
+            "weather": w.summary() if w is not None else "not checked",
+            "finish_at": a.daylight.get("finish_at"), "sunset": a.daylight.get("sunset"),
+            "snow_on_route": a.snow_on_route,
+        })
+
+    tightest = min(days, key=lambda x: x[2].daylight.get("margin_h", 99) if x[2].daylight.get("available") else 99)
+    daylight = {**tightest[2].daylight, "day": tightest[0].day}
+    snowy = next((a for _, _, a in days if a.snow_on_route), None)
+    missing = sorted({g for _, _, a in days for g in a.missing_winter_gear})
+    return Assessment(
+        match_score=max(0, min(100, match_score)),
+        verdict=verdict,
+        components=components,
+        reasons=reasons,
+        warnings=warnings,
+        verdict_reasons=list(dict.fromkeys(verdict_reasons)),
+        est_hours=longest[2].est_hours,
+        snow_on_route=snowy is not None,
+        snow_reason=snowy.snow_reason if snowy else "",
+        daylight=daylight,
+        weather=_combined_weather([a.weather for _, _, a in days]),
+        missing_winter_gear=missing,
+        day_plans=day_plans,
+        overnight_before=overnight_before,
     )

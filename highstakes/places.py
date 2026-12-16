@@ -1,7 +1,8 @@
 """Find where a place is, and measure distances.
 
-Phase 1: looks names up in data/places.json only.
-Phase 4 adds Nominatim (OpenStreetMap) for places not in that file.
+Looks names up in data/places.json first (Italian cities and hiking areas);
+tools.py falls back to Nominatim (OpenStreetMap) for anything else.
+Also knows Italy's regions and zones, and which places are islands (ferry needed).
 """
 
 from __future__ import annotations
@@ -58,5 +59,86 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def estimate_car_minutes(km_straight_line: float) -> int:
-    """Rough car time: roads are ~1.3x the straight line, at ~60 km/h average."""
-    return round(km_straight_line * 1.3 / 60 * 60)
+    """Rough car time. Roads are ~1.3x the straight line. Short trips average ~55 km/h;
+    longer ones are mostly motorway (~85 km/h after the first stretch)."""
+    road_km = km_straight_line * 1.3
+    if road_km <= 50:
+        return round(road_km / 55 * 60)
+    return round(15 + road_km / 85 * 60)
+
+
+# ---------- islands (a ferry is needed to cross) ----------
+
+# Rough bounding boxes (lat_min, lat_max, lon_min, lon_max). Small islands are named per trip.
+_ISLAND_BOXES = {
+    "Sardinia": (38.8, 41.35, 8.1, 9.9),
+    "Sicily": (36.6, 38.35, 12.35, 15.68),
+}
+SICILY_FERRY_MIN = 45  # Strait of Messina crossing, with waiting time
+
+
+def island_at(lat: float, lon: float) -> str | None:
+    for name, (a, b, c, d) in _ISLAND_BOXES.items():
+        if a <= lat <= b and c <= lon <= d:
+            # The Sicily box also covers the tip of Calabria (Reggio, Villa San Giovanni):
+            # east of 15.60 only the Capo Peloro corner, north of 38.24, is Sicily.
+            if name == "Sicily" and lon > 15.60 and lat < 38.24:
+                continue
+            return name
+    return None
+
+
+# ---------- regions and zones ----------
+
+REGIONS: dict[str, list[str]] = {
+    "Aosta Valley": ["valle d aosta", "valle daosta", "vallee d aoste", "aosta valley", "vda"],
+    "Piedmont": ["piemonte"],
+    "Lombardy": ["lombardia"],
+    "Trentino-Alto Adige": ["trentino alto adige", "trentino", "alto adige", "south tyrol", "sudtirol",
+                            "suedtirol", "trentino south tyrol"],
+    "Veneto": [],
+    "Friuli-Venezia Giulia": ["friuli venezia giulia", "friuli", "fvg"],
+    "Liguria": [],
+    "Emilia-Romagna": ["emilia romagna", "emilia", "romagna"],
+    "Tuscany": ["toscana"],
+    "Umbria": [],
+    "Marche": ["the marches", "le marche"],
+    "Lazio": ["latium"],
+    "Abruzzo": ["abruzzi"],
+    "Molise": [],
+    "Campania": [],
+    "Apulia": ["puglia"],
+    "Basilicata": ["lucania"],
+    "Calabria": [],
+    "Sicily": ["sicilia"],
+    "Sardinia": ["sardegna"],
+}
+ZONES: dict[str, list[str]] = {
+    "Alps": ["alpi", "the alps", "alpine", "dolomites and alps"],
+    "North": ["northern italy", "north italy", "nord", "northern apennines"],
+    "Centre": ["central italy", "centro", "center", "centre italy", "central apennines"],
+    "South": ["southern italy", "south italy", "sud", "mezzogiorno"],
+    "Islands": ["isole", "the islands", "italian islands"],
+}
+
+
+def _lookup(table: dict[str, list[str]], name: str) -> str | None:
+    wanted = _normalise(name)
+    for canonical, aliases in table.items():
+        if wanted in {_normalise(canonical), *(_normalise(a) for a in aliases)}:
+            return canonical
+    return None
+
+
+def resolve_region(name: str) -> str | None:
+    """'Sicilia' -> 'Sicily'. None if it isn't an Italian region name."""
+    return _lookup(REGIONS, name) if name else None
+
+
+def resolve_zone(name: str) -> str | None:
+    """'south italy' -> 'South'. None if it isn't a zone name."""
+    return _lookup(ZONES, name) if name else None
+
+
+def normalise(text: str) -> str:
+    return _normalise(text)

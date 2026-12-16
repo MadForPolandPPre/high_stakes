@@ -1,5 +1,71 @@
 {
   "$defs": {
+    "DayPlan": {
+      "description": "One day of a multi-day trek.",
+      "properties": {
+        "day": {
+          "title": "Day",
+          "type": "integer"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "distance_km": {
+          "title": "Distance Km",
+          "type": "number"
+        },
+        "ascent_m": {
+          "title": "Ascent M",
+          "type": "number"
+        },
+        "est_hours": {
+          "title": "Est Hours",
+          "type": "number"
+        },
+        "overnight": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overnight"
+        },
+        "verdict": {
+          "enum": [
+            "go",
+            "caution",
+            "not_recommended"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "weather": {
+          "title": "Weather",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "date",
+        "name",
+        "distance_km",
+        "ascent_m",
+        "est_hours",
+        "verdict",
+        "weather"
+      ],
+      "title": "DayPlan",
+      "type": "object"
+    },
     "Gear": {
       "properties": {
         "essential": {
@@ -71,6 +137,28 @@
           "title": "Verified",
           "type": "boolean"
         },
+        "check_status": {
+          "default": "draft",
+          "enum": [
+            "verified",
+            "source_checked",
+            "draft"
+          ],
+          "title": "Check Status",
+          "type": "string"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
         "match_score": {
           "maximum": 100,
           "minimum": 0,
@@ -121,6 +209,13 @@
             "type": "string"
           },
           "title": "Links",
+          "type": "array"
+        },
+        "day_plan": {
+          "items": {
+            "$ref": "#/$defs/DayPlan"
+          },
+          "title": "Day Plan",
           "type": "array"
         }
       },
@@ -210,6 +305,16 @@
           ],
           "title": "Transport",
           "type": "string"
+        },
+        "min_days": {
+          "default": 1,
+          "title": "Min Days",
+          "type": "integer"
+        },
+        "max_days": {
+          "default": 1,
+          "title": "Max Days",
+          "type": "integer"
         }
       },
       "required": [
@@ -303,6 +408,23 @@
           ],
           "default": null,
           "title": "Travel Mode"
+        },
+        "travel_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Travel Note"
+        },
+        "days": {
+          "default": 1,
+          "title": "Days",
+          "type": "integer"
         }
       },
       "title": "Stats",

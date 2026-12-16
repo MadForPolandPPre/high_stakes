@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from highstakes import places, tools
 from highstakes.contract import (
-    DISCLAIMER, Gear, GearItem, Option, PlanRequest, PlanResponse, RequestUnderstood, Stats, Weather,
+    DISCLAIMER, DayPlan, Gear, GearItem, Option, PlanRequest, PlanResponse, RequestUnderstood, Stats, Weather,
 )
-from highstakes.scoring import LEAVE_AT, VERDICT_ORDER
+from highstakes.scoring import LEAVE_AT, START_AFTER_OVERNIGHT, VERDICT_ORDER
 
 MAX_OPTIONS = 3
 
@@ -38,12 +38,15 @@ def _option(trip: dict, req: PlanRequest, profile: dict) -> Option:
         trip_id=trip["trip_id"],
         name=trip["name"],
         verified=trip["verified"],
+        check_status=details.get("check_status", "draft"),
+        region=details.get("region"),
         match_score=trip["match_score"],
         verdict=trip["verdict"],
         why_it_fits=why[:6],
         watch_out=watch,
         stats=Stats(distance_km=s["distance_km"], ascent_m=s["ascent_m"], est_hours=s["est_hours"],
-                    difficulty=s["difficulty"], travel_minutes=s["travel_minutes"], travel_mode=s["travel_mode"]),
+                    difficulty=s["difficulty"], travel_minutes=s["travel_minutes"], travel_mode=s["travel_mode"],
+                    travel_note=s.get("travel_note") or None, days=details.get("days", 1)),
         weather=Weather(available=bool(w.get("available")), label=w.get("label"),
                         temp_min_c=w.get("temp_min_c"), temp_max_c=w.get("temp_max_c"),
                         precip_prob_pct=w.get("precip_prob_pct"), wind_gust_kmh=w.get("wind_gust_kmh"),
@@ -51,7 +54,8 @@ def _option(trip: dict, req: PlanRequest, profile: dict) -> Option:
         gear=Gear(**{cat: [GearItem(**i) for i in gear.get(cat, [])]
                      for cat in ("essential", "recommended", "technical")}),
         missing_required=gear.get("missing_required", []),
-        links=[details["map_link"], *details.get("links", [])],
+        links=list(dict.fromkeys([details["map_link"], *details.get("links", []), *details.get("sources", [])])),
+        day_plan=[DayPlan(**{k: d[k] for k in DayPlan.model_fields}) for d in trip.get("day_plans") or []],
     )
 
 
@@ -68,8 +72,11 @@ def _option_from_assessment(trip_id: str, req: PlanRequest, profile: dict) -> Op
         "verdict_reasons": a["verdict_reasons"], "reasons": a["reasons"], "warnings": a["warnings"],
         "stats": {"distance_km": details["distance_km"], "ascent_m": details["ascent_m"],
                   "est_hours": a["est_hours"], "difficulty": details["difficulty"],
-                  "travel_minutes": a["travel_minutes"], "travel_mode": a["travel_mode"]},
+                  "travel_minutes": a["travel_minutes"], "travel_mode": a["travel_mode"],
+                  "travel_note": a.get("travel_note")},
         "weather_summary": a["weather"],
+        "day_plans": a.get("day_plans", []),
+        "overnight_before": a.get("overnight_before", False),
         "alternatives": [alt["trip_id"] for alt in a["safer_alternatives"]],
     }
     return trip
@@ -103,6 +110,7 @@ def plan(req: PlanRequest) -> PlanResponse:
         activity=req.activity, start=req.start or "Rome", area=req.near, date=req.date,
         distance_km_min=req.distance_km_min, distance_km_max=req.distance_km_max,
         fitness=req.fitness, experience=req.experience, equipment=req.equipment, transport=req.transport,
+        min_days=req.min_days, max_days=req.max_days,
     )
     start_name = "Rome" if places.is_rome(req.start or "Rome") else req.start
     assumptions = [f"Leaving from {start_name} at {LEAVE_AT}"]
@@ -113,7 +121,7 @@ def plan(req: PlanRequest) -> PlanResponse:
     found = tools.find_trips(
         activity=req.activity, date=req.date, profile=profile, near=req.near, start=req.start,
         distance_km_min=req.distance_km_min, distance_km_max=req.distance_km_max,
-        max_travel_minutes=req.max_travel_minutes,
+        max_travel_minutes=req.max_travel_minutes, min_days=req.min_days, max_days=req.max_days,
     )
     if "error" in found:
         return PlanResponse(summary=f"Couldn't plan this trip: {found['error']}.",
@@ -147,6 +155,11 @@ def plan(req: PlanRequest) -> PlanResponse:
     # Safest first, then best match.
     ranked = sorted(trips + hidden_trips, key=lambda t: (VERDICT_ORDER[t["verdict"]], -t["match_score"]))
     options = [_option(t, req, profile) for t in ranked[:MAX_OPTIONS]]
+    if any(t.get("overnight_before") for t in ranked[:MAX_OPTIONS]):
+        assumptions.append(f"For trips far away: you sleep nearby the night before and start walking "
+                           f"at {START_AFTER_OVERNIGHT}")
+    if req.max_days > 1:
+        assumptions.append("Treks start on the date you picked and are judged day by day")
     hidden_options = [o for o in options if o.trip_id in {t["trip_id"] for t in hidden_trips}]
 
     questions = []

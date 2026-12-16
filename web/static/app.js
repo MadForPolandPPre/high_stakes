@@ -105,6 +105,8 @@ function readForm() {
     equipment: f.get("activity") === "hiking" ? f.getAll("equipment") : [],
     transport: f.get("transport"),
     max_travel_minutes: num("max_travel_minutes"),
+    min_days: f.get("activity") === "hiking" ? Number((f.get("days") || "1-1").split("-")[0]) : 1,
+    max_days: f.get("activity") === "hiking" ? Number((f.get("days") || "1-1").split("-")[1]) : 1,
     free_text: (f.get("free_text") || "").trim() || null,
   };
 }
@@ -143,13 +145,22 @@ function renderTrip(opt) {
 
   const s = opt.stats;
   const facts = node.querySelector(".facts");
-  if (s.distance_km !== null) facts.append(el("li", {}, `${s.distance_km} km`));
+  if (s.days > 1) facts.append(el("li", {}, `${s.days} days`));
+  if (opt.region) facts.append(el("li", {}, opt.region));
+  if (s.distance_km !== null) facts.append(el("li", {}, `${s.distance_km} km${s.days > 1 ? " in total" : ""}`));
   if (s.ascent_m) facts.append(el("li", {}, `${Math.round(s.ascent_m)} m climb`));
   if (s.difficulty) facts.append(el("li", {}, DIFFICULTY_TEXT[s.difficulty] || s.difficulty));
   if (s.travel_minutes !== null) {
-    facts.append(el("li", {}, `${s.travel_minutes} min by ${s.travel_mode === "car" ? "car" : "train or bus"}`));
+    const t = s.travel_minutes >= 120 ? `${(s.travel_minutes / 60).toFixed(1).replace(".0", "")} h`
+                                      : `${s.travel_minutes} min`;
+    facts.append(el("li", {}, `${t} by ${s.travel_mode === "car" ? "car" : "train or bus"}`));
+  } else if (s.travel_note) {
+    facts.append(el("li", {}, s.travel_note.charAt(0).toUpperCase() + s.travel_note.slice(1)));
   }
-  if (!opt.verified) facts.append(el("li", { className: "unverified" }, "Unverified data"));
+  const CHECK_TEXT = { verified: "Checked on the ground", source_checked: "Checked against a published source",
+                       draft: "Unverified data" };
+  facts.append(el("li", { className: opt.check_status === "draft" ? "unverified" : "checked" },
+    CHECK_TEXT[opt.check_status] || "Unverified data"));
 
   const w = opt.weather;
   const weather = node.querySelector(".weather");
@@ -161,6 +172,20 @@ function renderTrip(opt) {
     weather.textContent = `${parts.join(", ")}.${w.sunset ? ` Sunset ${w.sunset}.` : ""}`;
   } else {
     weather.textContent = `No forecast yet.${w.sunset ? ` Sunset ${w.sunset}.` : ""}`;
+  }
+
+  if (opt.day_plan && opt.day_plan.length) {
+    const box = node.querySelector(".day-plan");
+    box.hidden = false;
+    const ol = box.querySelector("ol");
+    opt.day_plan.forEach(d => {
+      const night = d.overnight ? ` Night: ${d.overnight}.` : "";
+      ol.append(el("li", { className: `v-${d.verdict}` },
+        el("strong", {}, `${d.name} `),
+        el("span", { className: "day-verdict" }, `(${VERDICT_TEXT[d.verdict] || d.verdict})`),
+        el("small", {}, `${d.distance_km} km, ${Math.round(d.ascent_m)} m climb, ${caiTime(d.est_hours)}. ` +
+                        `${d.weather}.${night}`)));
+    });
   }
 
   const why = node.querySelector(".why ul");
@@ -273,12 +298,18 @@ const EXAMPLES = {
                 experience: "beginner", equipment: ["hiking_boots"], transport: "car" },
   city: { activity: "city", near: "", distance_km_min: 0, distance_km_max: 8, fitness: "medium",
           experience: "beginner", equipment: [], transport: "public_transport" },
+  dolomites: { activity: "hiking", near: "Dolomites", start: "Milan", days: "4-7", distance_km_min: 5,
+               distance_km_max: 18, fitness: "high", experience: "experienced",
+               equipment: ["hiking_boots", "rain_jacket", "warm_layers", "headlamp", "trekking_poles"],
+               transport: "car" },
 };
 
 function applyExample(name) {
   const ex = EXAMPLES[name];
   form.querySelector(`input[name=activity][value=${ex.activity}]`).checked = true;
   form.near.value = ex.near;
+  form.start.value = ex.start || "Rome";
+  form.days.value = ex.days || "1-1";
   form.distance_km_min.value = ex.distance_km_min;
   form.distance_km_max.value = ex.distance_km_max;
   form.querySelector(`input[name=fitness][value=${ex.fitness}]`).checked = true;

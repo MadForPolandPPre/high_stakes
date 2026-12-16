@@ -29,6 +29,8 @@ class PlanRequest(BaseModel):
     equipment: list[str] = Field(default_factory=list)
     transport: Transport = "car"
     max_travel_minutes: int | None = None
+    min_days: int = Field(default=1, ge=1, le=30, description="1/1 = day trips; more for multi-day treks")
+    max_days: int = Field(default=1, ge=1, le=30)
     today: str = Field(description="Server date YYYY-MM-DD, so the LLM can resolve 'tomorrow'")
 
 
@@ -51,6 +53,21 @@ class Stats(BaseModel):
     difficulty: str | None = None
     travel_minutes: int | None = None
     travel_mode: Transport | None = None
+    travel_note: str | None = None
+    days: int = 1
+
+
+class DayPlan(BaseModel):
+    """One day of a multi-day trek."""
+    day: int
+    date: str
+    name: str
+    distance_km: float
+    ascent_m: float
+    est_hours: float
+    overnight: str | None = None
+    verdict: Verdict
+    weather: str
 
 
 class Weather(BaseModel):
@@ -68,6 +85,8 @@ class Option(BaseModel):
     trip_id: str
     name: str
     verified: bool
+    check_status: Literal["verified", "source_checked", "draft"] = "draft"
+    region: str | None = None
     match_score: int = Field(ge=0, le=100)
     verdict: Verdict
     why_it_fits: list[str]
@@ -77,6 +96,7 @@ class Option(BaseModel):
     gear: Gear
     missing_required: list[str] = Field(default_factory=list)
     links: list[str] = Field(default_factory=list)
+    day_plan: list[DayPlan] = Field(default_factory=list)
 
 
 class RequestUnderstood(BaseModel):
@@ -90,6 +110,8 @@ class RequestUnderstood(BaseModel):
     experience: Experience
     equipment: list[str]
     transport: Transport
+    min_days: int = 1
+    max_days: int = 1
 
 
 class PlanResponse(BaseModel):

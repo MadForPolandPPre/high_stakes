@@ -89,20 +89,24 @@ _PROFILE = {
 FUNCTION_DECLARATIONS = [
     {
         "name": "find_trips",
-        "description": "Find and rank day trips around Rome for a person and a date. Returns up to 5 trips with "
-                       "match_score, verdict (go/caution/not_recommended), reasons, warnings, stats, highlights, "
-                       "weather and daylight. Trips above the person's experience are hidden.",
+        "description": "Find and rank hikes across Italy (day hikes and multi-day hut treks) and day trips "
+                       "around Rome, for a person and a date. Returns up to 5 trips with match_score, verdict "
+                       "(go/caution/not_recommended), reasons, warnings, stats, highlights, weather, daylight and, "
+                       "for treks, a plan for each day. Trips above the person's experience are hidden.",
         "parameters": {
             "type": "object",
             "properties": {
                 "activity": {"type": "string", "enum": ["hiking", "city"]},
                 "date": {"type": "string", "description": "YYYY-MM-DD"},
                 "profile": _PROFILE,
-                "near": {"type": "string", "description": "Area to search around, e.g. Tivoli. Omit for everywhere."},
-                "start": {"type": "string", "description": "Where they leave from (default Rome)"},
+                "near": {"type": "string", "description": "Town or area to search around (Tivoli, Cortina, "
+                         "Dolomites, Cinque Terre), or a region/zone (Sicily, Alps). Omit for all of Italy."},
+                "start": {"type": "string", "description": "Italian town they leave from (default Rome)"},
                 "distance_km_min": {"type": "number"},
-                "distance_km_max": {"type": "number"},
+                "distance_km_max": {"type": "number", "description": "Per day for treks"},
                 "max_travel_minutes": {"type": "integer"},
+                "min_days": {"type": "integer", "description": "1 = day trips (default)"},
+                "max_days": {"type": "integer", "description": "1 = day trips (default); e.g. 7 for treks"},
             },
             "required": ["activity", "date"],
         },
@@ -331,16 +335,20 @@ def _log(message: str) -> None:
     print(f"[agent] {message}", file=sys.stderr, flush=True)
 
 
-def trip_catalogue() -> list[dict]:
-    """Every curated trip, compact, for the one-call style."""
+def trip_catalogue(start: str = "Rome") -> list[dict]:
+    """Every curated trip, compact, for the one-call style, with its distance from `start`."""
+    from highstakes import places
     from highstakes.trips import load_trips
-    return [{
-        "trip_id": t.id, "name": t.name, "activity": t.activity, "area": t.area,
-        "distance_km": t.distance_km, "ascent_m": t.ascent_m, "max_elevation_m": t.max_elevation_m,
-        "difficulty": t.difficulty, "travel_min_car": t.travel_from_rome_min.car,
-        "travel_min_public_transport": t.travel_from_rome_min.public_transport,
-        "highlights": t.highlights, "verified": t.verified,
-    } for t in load_trips()]
+    origin = places.resolve_place(start or "Rome") or places.resolve_place("Rome")
+    out = []
+    for t in load_trips():
+        entry = tools._trip_summary(t)
+        del entry["best_months"]
+        entry["km_from_start"] = round(places.haversine_km(origin.lat, origin.lon, t.lat, t.lon))
+        if t.travel_from_rome_min is not None and places.is_rome(start or "Rome"):
+            entry["public_transport_from_rome_min"] = t.travel_from_rome_min.public_transport
+        out.append(entry)
+    return out
 
 
 def converse_once(req: PlanRequest, key: str, post=_http_post, model: str | None = None) -> AgentAnswer:
@@ -348,7 +356,7 @@ def converse_once(req: PlanRequest, key: str, post=_http_post, model: str | None
     model = model or model_name()
     url = GEMINI_URL.format(model=model)
     message = ("Request:\n" + json.dumps(req.model_dump(mode="json"), ensure_ascii=False)
-               + "\n\nTrips High Stakes knows:\n" + json.dumps(trip_catalogue(), ensure_ascii=False))
+               + "\n\nTrips High Stakes knows:\n" + json.dumps(trip_catalogue(req.start), ensure_ascii=False))
     payload = {
         "systemInstruction": {"parts": [{"text": FAST_PROMPT_PATH.read_text(encoding="utf-8")}]},
         "contents": [{"role": "user", "parts": [{"text": message}]}],
@@ -389,7 +397,7 @@ def _understood(req: PlanRequest, und: dict) -> PlanRequest:
     """The request as the model understood it, falling back to the form for anything invalid."""
     merged = req.model_dump()
     for field in ("activity", "near", "date", "distance_km_min", "distance_km_max", "fitness",
-                  "experience", "equipment", "transport", "start", "max_travel_minutes"):
+                  "experience", "equipment", "transport", "start", "max_travel_minutes", "min_days", "max_days"):
         if field in und and und[field] not in (None, ""):
             candidate = {**merged, field: und[field]}
             try:
@@ -426,7 +434,7 @@ def build_response(req: PlanRequest, ans: AgentAnswer) -> PlanResponse:
         activity=plan_req.activity, start=plan_req.start or "Rome", area=plan_req.near, date=plan_req.date,
         distance_km_min=plan_req.distance_km_min, distance_km_max=plan_req.distance_km_max,
         fitness=plan_req.fitness, experience=plan_req.experience, equipment=plan_req.equipment,
-        transport=plan_req.transport,
+        transport=plan_req.transport, min_days=plan_req.min_days, max_days=plan_req.max_days,
     )
     return PlanResponse(
         summary=ans.summary.strip() or "Here are the trips I found.",

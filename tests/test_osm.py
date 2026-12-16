@@ -7,6 +7,9 @@ from highstakes.tools import find_trips
 
 NOMINATIM_FLORENCE = [{"lat": "43.7696", "lon": "11.2558", "name": "Firenze",
                        "display_name": "Firenze, Toscana, Italia"}]
+# Prato is not in data/places.json, so finding it needs OpenStreetMap (Florence now is).
+NOMINATIM_PRATO = [{"lat": "43.8777", "lon": "11.1022", "name": "Prato",
+                    "display_name": "Prato, Toscana, Italia"}]
 OVERPASS = {"elements": [
     {"type": "relation", "id": 111, "center": {"lat": 43.80, "lon": 11.30},
      "tags": {"route": "hiking", "name": "Sentiero di Monte Morello", "cai_scale": "E", "distance": "9,5 km"}},
@@ -24,7 +27,9 @@ def fake_osm(monkeypatch, live_mode):
     def fake_get(url):
         calls.append(url)
         if "nominatim" in url:
-            return NOMINATIM_FLORENCE if "Firenze" in url or "Florence" in url else []
+            if "Prato" in url:
+                return NOMINATIM_PRATO
+            return NOMINATIM_FLORENCE if "Firenze" in url else []
         if "overpass" in url:
             return OVERPASS
         raise AssertionError(url)
@@ -60,9 +65,9 @@ def test_routes_are_sorted_named_and_unverified(fake_osm):
 
 
 def test_find_trips_far_from_curated_area_lists_osm_leads(fake_osm):
-    out = find_trips("hiking", "2026-12-13", None, near="Florence")
+    out = find_trips("hiking", "2026-12-13", None, near="Prato")
     assert out["query"]["near_resolved"]["source"] == "openstreetmap"
-    assert out["trips"] == []                      # nothing curated near Florence
+    assert out["trips"] == []                      # nothing curated near Prato
     assert len(out["osm_routes"]) == 2
     assert any("treat them as leads" in n for n in out["notes"])
 
@@ -80,15 +85,15 @@ def test_network_failure_is_safe(monkeypatch, live_mode):
 def test_demo_mode_never_calls_the_network(monkeypatch):
     monkeypatch.setattr(osm, "_http_get_json", lambda url: pytest.fail("network call in demo mode"))
     osm._cache.clear()
-    assert osm.geocode("Florence") is None
-    out = find_trips("hiking", "2026-12-13", None, near="Florence")
+    assert osm.geocode("Prato") is None
+    out = find_trips("hiking", "2026-12-13", None, near="Prato")
     assert "demo mode" in out["notes"][0]
 
 
 def test_web_planner_summarises_osm_leads(fake_osm):
     from highstakes.contract import PlanRequest
     from web.stub_planner import plan
-    resp = plan(PlanRequest(activity="hiking", near="Florence", date="2026-12-13", today="2026-12-12"))
+    resp = plan(PlanRequest(activity="hiking", near="Prato", date="2026-12-13", today="2026-12-12"))
     assert resp.options == []
-    assert resp.summary.startswith("No checked trips near Firenze")
+    assert resp.summary.startswith("No checked trips near Prato")
     assert any("openstreetmap.org/relation/111" in n for n in resp.notes)
